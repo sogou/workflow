@@ -74,8 +74,10 @@ void mysql_parser_deinit(mysql_parser_t *parser)
 
 int mysql_parser_parse(const void *buf, size_t len, mysql_parser_t *parser)
 {
-//	const char *end = (const char *)buf + len;
 	int ret;
+
+	if (parser->offset >= len)
+		return -2;
 
 	do {
 		ret = parser->parse(buf, len, parser);
@@ -329,6 +331,9 @@ static int parse_row_packet(const void *buf, size_t len, mysql_parser_t *parser)
 
 	for (i = 0; i < parser->current_result_set->field_count; i++)
 	{
+		if (p >= buf_end)
+			break;
+
 		if (*p == MYSQL_PACKET_HEADER_NULL)
 		{
 			p++;

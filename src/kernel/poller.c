@@ -493,7 +493,7 @@ static void __poller_handle_write(struct __poller_node *node,
 
 	while (node->data.iovcnt > 0)
 	{
-		cnt = v->iov_len <= INT_MAX ? v->iov_len : INT_MAX;
+		cnt = node->data.iovcnt <= IOV_MAX ? node->data.iovcnt : IOV_MAX;
 		nleft = writev(node->data.fd, v, cnt);
 		if (nleft < 0)
 		{

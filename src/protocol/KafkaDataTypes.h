@@ -1204,7 +1204,7 @@ public:
 
 	bool create_replica_nodes(int partition_idx, int replica_cnt)
 	{
-		int *replica_nodes = (int *)malloc(replica_cnt * 4);
+		int *replica_nodes = (int *)malloc(replica_cnt * sizeof(int));
 
 		if (!replica_nodes)
 			return false;
@@ -1216,7 +1216,7 @@ public:
 
 	bool create_isr_nodes(int partition_idx, int isr_cnt)
 	{
-		int *isr_nodes = (int *)malloc(isr_cnt * 4);
+		int *isr_nodes = (int *)malloc(isr_cnt * sizeof(int));
 
 		if (!isr_nodes)
 			return false;

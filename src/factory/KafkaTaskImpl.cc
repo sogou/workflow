@@ -681,8 +681,24 @@ bool __ComplexKafkaTask::finish_once()
 	}
 	else
 	{
-		this->get_resp()->set_api_type(this->get_req()->get_api_type());
-		this->get_resp()->set_api_version(this->get_req()->get_api_version());
+		KafkaRequest *req = this->get_req();
+		req->clear_buf();
+
+		if (is_user_request_ && req->get_api_type() == Kafka_Produce)
+		{
+			KafkaTopparList *toppar_list = req->get_toppar_list();
+			KafkaToppar *toppar;
+
+			toppar_list->rewind();
+			while ((toppar = toppar_list->get_next()) != NULL)
+			{
+				if (toppar->get_record_startpos()->next != toppar->get_record())
+					toppar->restore_record_curpos();
+			}
+		}
+
+		this->get_resp()->set_api_type(req->get_api_type());
+		this->get_resp()->set_api_version(req->get_api_version());
 	}
 
 	is_user_request_ = true;

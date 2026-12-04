@@ -916,19 +916,15 @@ static void scram_h(kafka_scram_t *scram, const struct iovec *str,
 }
 
 static int scram_build_client_final_message_wo_proof(
-		kafka_scram_t *scram, const struct iovec *snonce, struct iovec *out)
+		const struct iovec *snonce, struct iovec *out)
 {
-	const char *attr_c = "biws";
-
-	out->iov_len = 9 + scram->cnonce.iov_len + snonce->iov_len;
+	out->iov_len = 9 + snonce->iov_len;
 	out->iov_base = malloc(out->iov_len + 1);
 	if (!out->iov_base)
 		return -1;
 
-	snprintf((char *)out->iov_base, out->iov_len + 1, "c=%s,r=%.*s%.*s",
-			 attr_c, (int)scram->cnonce.iov_len,
-			 (char *)scram->cnonce.iov_base, (int)snonce->iov_len,
-			 (char *)snonce->iov_base);
+	snprintf((char *)out->iov_base, out->iov_len + 1, "c=biws,r=%.*s",
+			 (int)snonce->iov_len, (char *)snonce->iov_base);
 	return 0;
 }
 
@@ -972,7 +968,7 @@ static int scram_build_client_final_message(kafka_scram_t *scram, int itcnt,
 
 	scram_h(scram, &client_key_iov, &stored_key_iov);
 
-	if (scram_build_client_final_message_wo_proof(scram, server_nonce,
+	if (scram_build_client_final_message_wo_proof(server_nonce,
 									&client_final_msg_wo_proof_iov) == -1)
 		return -1;
 
@@ -1097,18 +1093,20 @@ static int scram_handle_server_final_message(const char *buf, size_t len,
 {
 	struct iovec attr_v, attr_e;
 	const struct iovec in = {(void *)buf, len};
+	const struct iovec *sign = &sasl->scram.server_signature_b64;
 
-	if (scram_get_attr(&in, 'm', &attr_e) == 0)
+	if (sign->iov_len == 0)
 		return -1;
 
-	if (scram_get_attr(&in, 'v', &attr_v) == 0)
+	if (scram_get_attr(&in, 'm', &attr_e) == 0 ||
+		scram_get_attr(&in, 'e', &attr_e) == 0)
+		return -1;
+
+	if (scram_get_attr(&in, 'v', &attr_v) != 0 ||
+		attr_v.iov_len != sign->iov_len ||
+		memcmp(attr_v.iov_base, sign->iov_base, attr_v.iov_len) != 0)
 	{
-		if (sasl->scram.server_signature_b64.iov_len == attr_v.iov_len &&
-			strncmp((const char *)sasl->scram.server_signature_b64.iov_base,
-					(const char *)attr_v.iov_base, attr_v.iov_len) != 0)
-		{
 			return -1;
-		}
 	}
 
 	return 0;
@@ -1204,6 +1202,8 @@ int kafka_sasl_set_mechanisms(kafka_config_t *conf)
 	{
 		conf->recv = kafka_sasl_scram_recv;
 		conf->client_new = kafka_sasl_scram_client_new;
+
+		return 0;
 	}
 
 	return -1;

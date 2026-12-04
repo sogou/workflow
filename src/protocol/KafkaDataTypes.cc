@@ -151,7 +151,6 @@ int KafkaCgroup::kafka_roundrobin_assignor(kafka_member_t **members,
 
 		for (int partition = 0; partition < partition_elements; ++partition)
 		{
-			next = (next + 1) % subscriber.get_member()->size();
 			struct list_head *pos;
 			KafkaToppar *toppar;
 
@@ -159,7 +158,8 @@ int KafkaCgroup::kafka_roundrobin_assignor(kafka_member_t **members,
 			for (; i < member_elements; i++)
 			{
 				bool flag = false;
-				list_for_each(pos, &members[next + i]->toppar_list)
+				next = (next + 1) % member_elements;
+				list_for_each(pos, &members[next]->toppar_list)
 				{
 					toppar = list_entry(pos, KafkaToppar, list);
 					if (strcmp(subscriber.get_meta()->get_topic(), toppar->get_topic()) == 0)

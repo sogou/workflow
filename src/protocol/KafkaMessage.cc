@@ -329,7 +329,7 @@ static const LZ4F_preferences_t kPrefs =
 static int compress_buf(KafkaBlock *block, int compress_type, void *env)
 {
 	z_stream *c_stream;
-	size_t total_in = 0, gzip_in, bound_size;
+	size_t total_in = 0, gzip_in, bound_size, used_size;
 	KafkaBuffer *snappy_buffer;
 	KafkaBlock nblock;
 	LZ4F_errorCode_t lz4_r;
@@ -355,13 +355,14 @@ static int compress_buf(KafkaBlock *block, int compress_type, void *env)
 			if (c_stream->avail_out == 0)
 			{
 				bound_size = compressBound(c_stream->avail_in);
-				if (!nblock.allocate(bound_size))
+				used_size = nblock.get_len();
+				if (!nblock.reallocate(bound_size + used_size))
 				{
 					delete c_stream;
 					return -1;
 				}
 
-				c_stream->next_out = (Bytef *)nblock.get_block();
+				c_stream->next_out = (Bytef *)nblock.get_block() + used_size;
 				c_stream->avail_out = bound_size;
 			}
 
@@ -633,7 +634,13 @@ static int snappy_decompress(void *buf, size_t n, KafkaBlock *block)
 
 		size_t nn = block->get_len();
 
-		return snappy_uncompress(inbuf, n, (char *)block->get_block(), &nn);
+		if (snappy_uncompress(inbuf, n, (char *)block->get_block(), &nn) != SNAPPY_OK)
+		{
+			errno = EBADMSG;
+			return -1;
+		}
+
+		return 0;
 	}
 }
 
@@ -726,13 +733,14 @@ static int lz4_decompress(void *buf, size_t n, KafkaBlock *block)
 	}
 
 
-	if (in_off < inlen)
+	if (in_off < inlen || r != 0)
 	{
 		code = LZ4F_freeDecompressionContext(dctx);
 		errno = EBADMSG;
 		return -1;
 	}
 
+	block->set_len(out_off);
 	LZ4F_freeDecompressionContext(dctx);
 	return 0;
 }
@@ -766,7 +774,10 @@ static int zstd_decompress(void *buf, size_t n, KafkaBlock *block)
 							  buf, n);
 
 		if (!ZSTD_isError(ret))
+		{
+			block->set_len(ret);
 			return 0;
+		}
 
 		if (ZSTD_getErrorCode(ret) == ZSTD_error_dstSize_tooSmall)
 		{
@@ -1134,11 +1145,10 @@ static int parse_varint_u64(void **buf, size_t *size, uint64_t *val)
 
 	do
 	{
-		if (*size == 0)
+		if (off == *size || shift >= 64)
 		{
-			*size = org_size;
 			errno = EBADMSG;
-			return -1; /* Underflow */
+			return -1;
 		}
 
 		num |= (uint64_t)(((char *)(*buf))[(int)off] & 0x7f) << shift;
@@ -1167,7 +1177,7 @@ int KafkaMessage::parse_message_set(void **buf, size_t *size,
 	if (parse_i32(buf, size, &message_size) < 0)
 		return -1;
 
-	if (*size < (size_t)(message_size - 8))
+	if (*size < (size_t)message_size)
 		return 1;
 
 	if (parse_i32(buf, size, &crc) < 0)
@@ -1405,6 +1415,12 @@ int KafkaMessage::parse_record_batch(void **buf, size_t *size,
 	if (parse_i32(buf, size, &hdr.crc) < 0)
 		return -1;
 
+	if (hdr.length < 49)
+	{
+		errno = EBADMSG;
+		return -1;
+	}
+
 	if (check_crcs)
 	{
 		if (hdr.length > (int)*size + 9)
@@ -1443,12 +1459,6 @@ int KafkaMessage::parse_record_batch(void **buf, size_t *size,
 
 	if (parse_i32(buf, size, &hdr.record_count) < 0)
 		return -1;
-
-	if (hdr.length < 49)
-	{
-		errno = EBADMSG;
-		return -1;
-	}
 
 	size_t record_body_size = (size_t)(hdr.length - 49);
 	if (*size < record_body_size)
@@ -1523,6 +1533,9 @@ int KafkaMessage::parse_records(void **buf, size_t *size, bool check_crcs,
 		return 0;
 
 	if (msg_set_size < 0)
+		return -1;
+
+	if ((size_t)msg_set_size > *size)
 		return -1;
 
 	if (*size < 17)
@@ -2888,7 +2901,7 @@ static int kafka_meta_parse_partition(void **buf, size_t *size,
 
 	CHECK_RET(parse_i32(buf, size, &partition_cnt));
 
-	if (partition_cnt < 0)
+	if (partition_cnt < 0 || (size_t)partition_cnt > *size / 18)
 	{
 		errno = EBADMSG;
 		return -1;
@@ -2923,6 +2936,9 @@ static int kafka_meta_parse_partition(void **buf, size_t *size,
 		if (parse_i32(buf, size, &replica_cnt) < 0)
 			break;
 
+		if (replica_cnt < 0 || (size_t)replica_cnt > *size / 4)
+			break;
+
 		if (!meta->create_replica_nodes(i, replica_cnt))
 			break;
 
@@ -2940,6 +2956,9 @@ static int kafka_meta_parse_partition(void **buf, size_t *size,
 			break;
 
 		if (parse_i32(buf, size, &isr_cnt) < 0)
+			break;
+
+		if (isr_cnt < 0 || (size_t)isr_cnt > *size / 4)
 			break;
 
 		if (!meta->create_isr_nodes(i, isr_cnt))
@@ -3349,7 +3368,7 @@ static int kafka_cgroup_parse_member(void **buf, size_t *size,
 	int32_t member_cnt = 0;
 	CHECK_RET(parse_i32(buf, size, &member_cnt));
 
-	if (member_cnt < 0)
+	if (member_cnt < 0 || (size_t)member_cnt > *size / 6)
 	{
 		errno = EBADMSG;
 		return -1;
@@ -3609,7 +3628,7 @@ int KafkaResponse::parse_apiversions(void **buf, size_t *size)
 
 	CHECK_RET(parse_i16(buf, size, &error));
 	CHECK_RET(parse_i32(buf, size, &api_cnt));
-	if (api_cnt < 0)
+	if (api_cnt < 0 || (size_t)api_cnt > *size / 6)
 	{
 		errno = EBADMSG;
 		return -1;

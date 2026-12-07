@@ -1106,7 +1106,7 @@ static int scram_handle_server_final_message(const char *buf, size_t len,
 		attr_v.iov_len != sign->iov_len ||
 		memcmp(attr_v.iov_base, sign->iov_base, attr_v.iov_len) != 0)
 	{
-			return -1;
+		return -1;
 	}
 
 	return 0;

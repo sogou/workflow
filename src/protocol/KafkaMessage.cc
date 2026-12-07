@@ -1370,15 +1370,9 @@ int KafkaMessage::parse_message_record(void **buf, size_t *size,
 			return -1;
 
 		kafka_record_header_init(header);
-		if (parse_varint_bytes(buf, size, &header->key, &header->key_len) < 0)
+		if (parse_varint_bytes(buf, size, &header->key, &header->key_len) < 0 ||
+			parse_varint_bytes(buf, size, &header->value, &header->value_len) < 0)
 		{
-			free(header);
-			return -1;
-		}
-
-		if (parse_varint_bytes(buf, size, &header->value, &header->value_len) < 0)
-		{
-			kafka_record_header_deinit(header);
 			free(header);
 			return -1;
 		}

@@ -107,7 +107,7 @@ public:
 			if (addrinfo_->ai_flags)
 				freeaddrinfo(addrinfo_);
 			else
-				free(addrinfo_);
+				protocol::DnsUtil::freeaddrinfo(addrinfo_);
 		}
 	}
 
@@ -140,7 +140,7 @@ public:
 			if (out->addrinfo_->ai_flags)
 				freeaddrinfo(out->addrinfo_);
 			else
-				free(out->addrinfo_);
+				protocol::DnsUtil::freeaddrinfo(out->addrinfo_);
 		}
 
 		out->error_ = error;
@@ -317,7 +317,8 @@ static int __readaddrinfo(const char *path,
 		if (__readaddrinfo_line(line, name, port_str, hints, res) == 0)
 		{
 			count++;
-			res = &(*res)->ai_next;
+			while (*res)
+				res = &(*res)->ai_next;
 		}
 	}
 
@@ -480,6 +481,7 @@ void WFResolverTask::dispatch()
 		if (ret == 0)
 		{
 			DnsOutput out;
+			ai->ai_flags = 1;
 			DnsRoutine::create(&out, ret, ai);
 			dns_callback_internal(&out, dns_ttl_default_, dns_ttl_min_);
 			this->subtask_done();

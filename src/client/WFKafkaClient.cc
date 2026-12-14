@@ -440,9 +440,16 @@ void KafkaClientTask::kafka_merge_broker_list(const std::string& scheme,
 	KafkaBroker *src_broker;
 	while ((src_broker = src->get_next()) != NULL)
 	{
-		std::string host = scheme + src_broker->get_host() + ":" +
-						   std::to_string(src_broker->get_port());
-		hosts->emplace_back(std::move(host));
+		const char *host = src_broker->get_host();
+		std::string url = scheme;
+
+		if (strchr(host, ':') && host[0] != '[')
+			url += '[' + std::string(host) + ']';
+		else
+			url += host;
+
+		url += ':' + std::to_string(src_broker->get_port());
+		hosts->emplace_back(std::move(url));
 
 		KafkaBroker *broker = dst->find_item(src_broker->get_node_id());
 

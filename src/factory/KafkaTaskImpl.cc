@@ -412,9 +412,14 @@ bool __ComplexKafkaTask::process_find_coordinator()
 		this->get_req()->set_cgroup(*cgroup);
 		KafkaBroker *coordinator = cgroup->get_coordinator();
 		std::string url(uri_.scheme);
+		const char *host = coordinator->get_host();
+
 		url += "://";
 		url += user_info_ + "@";
-		url += coordinator->get_host();
+		if (strchr(host, ':') && host[0] != '[')
+			url += "[" + std::string(host) + "]";
+		else
+			url += host;
 		url += ":" + std::to_string(coordinator->get_port());
 
 		ParsedURI uri;
@@ -757,7 +762,14 @@ __WFKafkaTask *__WFKafkaTaskFactory::create_kafka_task(enum TransportType type,
 	if (!info.empty())
 		uri.userinfo = strdup(info.c_str());
 
-	uri.host = strdup(host);
+	if (strchr(host, ':') && host[0] != '[')
+	{
+		std::string host_str = "[" + std::string(host) + "]";
+		uri.host = strdup(host_str.c_str());
+	}
+	else
+		uri.host = strdup(host);
+
 	sprintf(buf, "%u", port);
 	uri.port = strdup(buf);
 

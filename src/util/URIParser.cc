@@ -392,6 +392,13 @@ int URIParser::parse(const char *str, ParsedURI& uri)
 		{
 			size_t len = end_idx[i] - start_idx[i];
 
+			if (i == URI_HOST &&
+				((str[start_idx[i]] == '[') != (str[end_idx[i] - 1] == ']')))
+			{
+				// unmatched ipv6 bracket
+				return -1;
+			}
+
 			*dst[i] = (char *)realloc(*dst[i], len + 1);
 			if (*dst[i] == NULL)
 			{
@@ -400,15 +407,7 @@ int URIParser::parse(const char *str, ParsedURI& uri)
 				return -1;
 			}
 
-			if (i == URI_HOST && str[start_idx[i]] == '[' &&
-				str[end_idx[i] - 1] == ']')
-			{
-				len -= 2;
-				memcpy(*dst[i], str + start_idx[i] + 1, len);
-			}
-			else
-				memcpy(*dst[i], str + start_idx[i], len);
-
+			memcpy(*dst[i], str + start_idx[i], len);
 			(*dst[i])[len] = '\0';
 		}
 		else

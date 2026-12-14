@@ -386,14 +386,20 @@ void WFResolverTask::dispatch()
 	}
 
 	const ParsedURI& uri = ns_params_.uri;
-	host_ = uri.host ? uri.host : "";
+	const char *uri_host = uri.host ? uri.host : "";
+	size_t uri_host_len = strlen(uri_host);
+
+	if (uri_host[0] == '[' && uri_host[uri_host_len - 1] == ']')
+		host_.assign(uri_host + 1, uri_host_len - 2);
+	else
+		host_.assign(uri_host, uri_host_len);
+
 	port_ = uri.port ? atoi(uri.port) : 0;
 
 	DnsCache *dns_cache = WFGlobal::get_dns_cache();
 	const DnsCache::DnsHandle *addr_handle;
-	std::string hostname = host_;
 	int family = ep_params_.address_family;
-	std::string cache_host = __get_cache_host(hostname, family);
+	std::string cache_host = __get_cache_host(host_, family);
 
 	if (ns_params_.retry_times == 0)
 		addr_handle = dns_cache->get_ttl(cache_host, port_);
@@ -423,7 +429,7 @@ void WFResolverTask::dispatch()
 		}
 
 		if (route_manager->get(ns_params_.type, addrinfo, ns_params_.info,
-							   &ep_params_, hostname, ns_params_.ssl_ctx,
+							   &ep_params_, host_, ns_params_.ssl_ctx,
 							   this->result) < 0)
 		{
 			this->state = WFT_STATE_SYS_ERROR;
@@ -437,17 +443,17 @@ void WFResolverTask::dispatch()
 		return;
 	}
 
-	if (*host_)
+	if (*uri_host)
 	{
-		char front = host_[0];
-		char back = host_[hostname.size() - 1];
+		char front = uri_host[0];
+		char back = uri_host[uri_host_len - 1];
 		struct in6_addr addr;
 		int ret;
 
-		if (strchr(host_, ':'))
-			ret = inet_pton(AF_INET6, host_, &addr);
+		if (front == '[' && back == ']')
+			ret = inet_pton(AF_INET6, host_.c_str(), &addr);
 		else if (isdigit(back) && isdigit(front))
-			ret = inet_pton(AF_INET, host_, &addr);
+			ret = inet_pton(AF_INET, host_.c_str(), &addr);
 		else if (front == '/')
 			ret = 1;
 		else
@@ -456,7 +462,7 @@ void WFResolverTask::dispatch()
 		if (ret == 1)
 		{
 			// 'true' means numeric host
-			DnsInput dns_in(hostname, port_, true, AF_UNSPEC);
+			DnsInput dns_in(host_, port_, true, AF_UNSPEC);
 			DnsOutput dns_out;
 
 			DnsRoutine::run(&dns_in, &dns_out);
@@ -477,7 +483,7 @@ void WFResolverTask::dispatch()
 		struct addrinfo *ai;
 		int ret;
 
-		ret = __readaddrinfo(hosts, host_, port_, &hints, &ai);
+		ret = __readaddrinfo(hosts, host_.c_str(), port_, &hints, &ai);
 		if (ret == 0)
 		{
 			DnsOutput out;
@@ -612,15 +618,14 @@ void WFResolverTask::dns_callback_internal(void *thrd_dns_output,
 		DnsCache *dns_cache = WFGlobal::get_dns_cache();
 		struct addrinfo *addrinfo = dns_out->move_addrinfo();
 		const DnsCache::DnsHandle *addr_handle;
-		std::string hostname = host_;
 		int family = ep_params_.address_family;
-		std::string cache_host = __get_cache_host(hostname, family);
+		std::string cache_host = __get_cache_host(host_, family);
 
 		addr_handle = dns_cache->put(cache_host, port_, addrinfo,
 									 (unsigned int)ttl_default,
 									 (unsigned int)ttl_min);
 		if (route_manager->get(ns_params_.type, addrinfo, ns_params_.info,
-							   &ep_params_, hostname, ns_params_.ssl_ctx,
+							   &ep_params_, host_, ns_params_.ssl_ctx,
 							   this->result) < 0)
 		{
 			this->state = WFT_STATE_SYS_ERROR;

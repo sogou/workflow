@@ -516,7 +516,15 @@ WFNetworkTaskFactory<REQ, RESP>::create_client_task(enum TransportType type,
 
 	sprintf(buf, "%u", port);
 	uri.scheme = strdup("scheme");
-	uri.host = strdup(host.c_str());
+
+	if (strchr(host.c_str(), ':') && host[0] != '[')
+	{
+		std::string host_str = "[" + host + "]";
+		uri.host = strdup(host_str.c_str());
+	}
+	else
+		uri.host = strdup(host.c_str());
+
 	uri.port = strdup(buf);
 	if (!uri.scheme || !uri.host || !uri.port)
 	{

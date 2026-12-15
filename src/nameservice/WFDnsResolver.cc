@@ -451,7 +451,16 @@ void WFResolverTask::dispatch()
 		int ret;
 
 		if (front == '[' && back == ']')
+		{
 			ret = inet_pton(AF_INET6, host_.c_str(), &addr);
+			if (ret <= 0)
+			{
+				this->state = WFT_STATE_SYS_ERROR;
+				this->error = ret < 0 ? errno : EINVAL;
+				this->subtask_done();
+				return;
+			}
+		}
 		else if (isdigit(back) && isdigit(front))
 			ret = inet_pton(AF_INET, host_.c_str(), &addr);
 		else if (front == '/')

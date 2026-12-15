@@ -125,6 +125,7 @@ int WFServerBase::init(const struct sockaddr *bind_addr, socklen_t addrlen,
 		this->set_ssl(ssl_ctx, this->params.ssl_accept_timeout);
 	}
 
+	this->set_pipeline_size_limit(this->params.pipeline_size_limit);
 	this->scheduler = WFGlobal::get_scheduler();
 	return 0;
 }

@@ -37,6 +37,7 @@ static constexpr struct WFServerParams DNS_SERVER_PARAMS_DEFAULT =
 	.keep_alive_timeout		=	300 * 1000,
 	.request_size_limit		=	(size_t)-1,
 	.ssl_accept_timeout		=	5000,
+	.pipeline_size_limit	=	0,
 };
 
 template<> inline

@@ -40,6 +40,7 @@ struct WFServerParams
 	int keep_alive_timeout;
 	size_t request_size_limit;
 	int ssl_accept_timeout;	/* if not ssl, this will be ignored */
+	size_t pipeline_size_limit;	/* 0 to disable request pipelining */
 };
 
 static constexpr struct WFServerParams SERVER_PARAMS_DEFAULT =
@@ -51,6 +52,7 @@ static constexpr struct WFServerParams SERVER_PARAMS_DEFAULT =
 	.keep_alive_timeout		=	60 * 1000,
 	.request_size_limit		=	(size_t)-1,
 	.ssl_accept_timeout		=	10 * 1000,
+	.pipeline_size_limit	=	0,
 };
 
 class WFServerBase : protected CommService

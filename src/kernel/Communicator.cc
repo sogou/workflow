@@ -59,9 +59,25 @@ struct CommConnEntry
 	CommTarget *target;
 	CommService *service;
 	mpoller_t *mpoller;
+	struct CommStash *stash;
 	/* Connection entry's mutex is for client session only. */
 	pthread_mutex_t mutex;
 };
+
+/* Pipelined data received while a request is in process. As a poller
+ * message, it buffers data until the request is replied, or forwards
+ * data to the session's message after the buffered data is taken over. */
+struct CommStash : public poller_message_t
+{
+	struct CommConnEntry *entry;
+	char *buf;
+	size_t size;
+	size_t head;
+	size_t tail;
+	int forward;
+};
+
+#define STASH_INIT_SIZE		4096
 
 static inline int __set_fd_nonblock(int fd)
 {
@@ -173,6 +189,12 @@ static void __release_conn(struct CommConnEntry *entry)
 	if (!entry->service)
 		pthread_mutex_destroy(&entry->mutex);
 
+	if (entry->stash)
+	{
+		free(entry->stash->buf);
+		free(entry->stash);
+	}
+
 	if (entry->ssl)
 	{
 		free(SSL_get_app_data(poller_ssl_get_SSL(entry->ssl)));
@@ -181,6 +203,51 @@ static void __release_conn(struct CommConnEntry *entry)
 
 	close(entry->sockfd);
 	free(entry);
+}
+
+static int __stash_put(const void *buf, size_t n, size_t size_limit,
+					   struct CommStash *stash)
+{
+	size_t len = stash->tail - stash->head;
+	size_t size;
+	void *p;
+
+	if (n > size_limit - len)
+	{
+		errno = EMSGSIZE;
+		return -1;
+	}
+
+	if (n > stash->size - stash->tail)
+	{
+		if (stash->head > 0)
+		{
+			memmove(stash->buf, stash->buf + stash->head, len);
+			stash->head = 0;
+			stash->tail = len;
+		}
+
+		if (n > stash->size - len)
+		{
+			size = stash->size > 0 ? 2 * stash->size : STASH_INIT_SIZE;
+			while (size < len + n)
+				size *= 2;
+
+			if (size > size_limit)
+				size = size_limit;
+
+			p = realloc(stash->buf, size);
+			if (!p)
+				return -1;
+
+			stash->buf = (char *)p;
+			stash->size = size;
+		}
+	}
+
+	memcpy(stash->buf + stash->tail, buf, n);
+	stash->tail += n;
+	return 0;
 }
 
 int CommTarget::init(const struct sockaddr *addr, socklen_t addrlen,
@@ -278,6 +345,7 @@ int CommService::init(const struct sockaddr *bind_addr, socklen_t addrlen,
 
 			this->ssl_ctx = NULL;
 			this->ssl_accept_timeout = 0;
+			this->pipeline_size_limit = 0;
 			return 0;
 		}
 
@@ -459,6 +527,30 @@ int Communicator::first_timeout_recv(CommSession *session)
 	return Communicator::first_timeout(session);
 }
 
+/* Timeout of continuing receiving a partial message.
+ * Call only when session->timeout != 0. */
+inline int Communicator::append_timeout(CommSession *session)
+{
+	int timeout;
+
+	if (session->begin_time.tv_sec < 0)
+	{
+		if (session->begin_time.tv_nsec < 0)
+			timeout = session->first_timeout();
+		else
+			timeout = 0;
+
+		if (timeout == 0)
+			timeout = Communicator::first_timeout_recv(session);
+		else
+			session->begin_time.tv_nsec = 0;
+	}
+	else
+		timeout = Communicator::next_timeout(session);
+
+	return timeout;
+}
+
 void Communicator::shutdown_service(CommService *service)
 {
 	close(service->listen_fd);
@@ -634,9 +726,13 @@ int Communicator::send_message(struct CommConnEntry *entry)
 	}
 
 	end = vectors + cnt;
-	cnt = this->send_message_sync(vectors, cnt, entry);
-	if (cnt <= 0)
-		return cnt;
+	/* Pipelined data can be taken over only after an asynchronous reply. */
+	if (!entry->stash || entry->stash->head == entry->stash->tail)
+	{
+		cnt = this->send_message_sync(vectors, cnt, entry);
+		if (cnt <= 0)
+			return cnt;
+	}
 
 	return this->send_message_async(end - cnt, cnt, entry);
 }
@@ -818,8 +914,12 @@ void Communicator::handle_reply_result(struct poller_result *res)
 	CommService *service = entry->service;
 	CommSession *session = entry->session;
 	CommTarget *target = entry->target;
+	CommSession *next = NULL;
+	int next_state = CS_STATE_ERROR;
+	int next_error = 0;
 	int timeout;
 	int state;
+	int ret;
 
 	switch (res->state)
 	{
@@ -827,31 +927,83 @@ void Communicator::handle_reply_result(struct poller_result *res)
 		timeout = session->keep_alive_timeout();
 		if (timeout != 0 && entry->error == 0)
 		{
-			__sync_add_and_fetch(&entry->ref, 1);
-			res->data.operation = PD_OP_READ;
-			res->data.create_message = Communicator::create_request;
-			res->data.message = NULL;
-			pthread_mutex_lock(&target->mutex);
-			if (mpoller_add(&res->data, timeout, this->mpoller) >= 0)
+			/* 1: a pipelined request to reply; 0: a partial one;
+			 * 2: no pipelined data; -1: error or service stopping. */
+			ret = 2;
+			if (entry->stash && entry->stash->head != entry->stash->tail)
 			{
 				pthread_mutex_lock(&service->mutex);
 				if (!this->stop_flag && service->listen_fd >= 0)
+					ret = 1;
+				else
+					ret = -1;
+
+				pthread_mutex_unlock(&service->mutex);
+				if (ret > 0)
 				{
-					entry->state = CONN_STATE_KEEPALIVE;
-					list_add(&entry->list, &service->keep_alive_list);
+					ret = Communicator::takeover_stash(entry, &next, &timeout);
+					if (ret < 0)
+						next_error = errno;
+				}
+			}
+
+			if (ret >= 0)
+			{
+				__sync_add_and_fetch(&entry->ref, 1);
+				res->data.operation = PD_OP_READ;
+				res->data.create_message = Communicator::create_request;
+				res->data.message = NULL;
+				if (ret == 0)
+					res->data.message = entry->stash;
+
+				pthread_mutex_lock(&target->mutex);
+				if (ret == 1)
+				{
+					entry->state = CONN_STATE_IDLE;
+					list_add(&entry->list, &target->idle_list);
+				}
+				else if (ret == 0)
+					entry->state = CONN_STATE_RECEIVING;
+
+				if (mpoller_add(&res->data, timeout, this->mpoller) >= 0)
+				{
+					if (ret == 2)
+					{
+						pthread_mutex_lock(&service->mutex);
+						if (!this->stop_flag && service->listen_fd >= 0)
+						{
+							entry->state = CONN_STATE_KEEPALIVE;
+							list_add(&entry->list, &service->keep_alive_list);
+						}
+						else
+						{
+							mpoller_del(res->data.fd, this->mpoller);
+							entry->state = CONN_STATE_CLOSING;
+						}
+
+						pthread_mutex_unlock(&service->mutex);
+					}
+					else
+					{
+						if (this->stop_flag)
+							mpoller_del(res->data.fd, this->mpoller);
+
+						if (ret == 1)
+							next_state = CS_STATE_TOREPLY;
+						else
+							next = NULL;
+					}
 				}
 				else
 				{
-					mpoller_del(res->data.fd, this->mpoller);
-					entry->state = CONN_STATE_CLOSING;
+					next_error = errno;
+					__sync_sub_and_fetch(&entry->ref, 1);
+					if (ret == 1)
+						list_del(&entry->list);
 				}
 
-				pthread_mutex_unlock(&service->mutex);
+				pthread_mutex_unlock(&target->mutex);
 			}
-			else
-				__sync_sub_and_fetch(&entry->ref, 1);
-
-			pthread_mutex_unlock(&target->mutex);
 		}
 
 		if (1)
@@ -865,6 +1017,9 @@ void Communicator::handle_reply_result(struct poller_result *res)
 			state = CS_STATE_STOPPED;
 
 		session->handle(state, res->error);
+		if (next)
+			next->handle(next_state, next_error);
+
 		if (__sync_sub_and_fetch(&entry->ref, 1) == 0)
 		{
 			__release_conn(entry);
@@ -964,6 +1119,7 @@ struct CommConnEntry *Communicator::accept_conn(CommServiceTarget *target,
 			{
 				entry->seq = 0;
 				entry->mpoller = NULL;
+				entry->stash = NULL;
 				entry->service = service;
 				entry->target = target;
 				entry->ssl = NULL;
@@ -1345,22 +1501,7 @@ int Communicator::append_message(const void *buf, size_t *size,
 			timeout = -1;
 	}
 	else if (ret == 0 && session->timeout != 0)
-	{
-		if (session->begin_time.tv_sec < 0)
-		{
-			if (session->begin_time.tv_nsec < 0)
-				timeout = session->first_timeout();
-			else
-				timeout = 0;
-
-			if (timeout == 0)
-				timeout = Communicator::first_timeout_recv(session);
-			else
-				session->begin_time.tv_nsec = 0;
-		}
-		else
-			timeout = Communicator::next_timeout(session);
-	}
+		timeout = Communicator::append_timeout(session);
 	else
 		return ret;
 
@@ -1374,6 +1515,7 @@ poller_message_t *Communicator::create_request(void *context)
 	struct CommConnEntry *entry = (struct CommConnEntry *)context;
 	CommService *service = entry->service;
 	CommTarget *target = entry->target;
+	struct CommStash *stash;
 	CommSession *session;
 	CommMessageIn *in;
 	int timeout;
@@ -1393,6 +1535,35 @@ poller_message_t *Communicator::create_request(void *context)
 	if (entry->state != CONN_STATE_KEEPALIVE &&
 		entry->state != CONN_STATE_CONNECTED)
 	{
+		/* A pipelined request. The current one is in process. */
+		if ((entry->state == CONN_STATE_SUCCESS ||
+			 entry->state == CONN_STATE_IDLE) &&
+			service->pipeline_size_limit > 0)
+		{
+			if (!entry->stash)
+			{
+				stash = (struct CommStash *)malloc(sizeof (struct CommStash));
+				if (!stash)
+				{
+					entry->error = errno;
+					return NULL;
+				}
+
+				stash->append = Communicator::append_stash;
+				stash->entry = entry;
+				stash->buf = NULL;
+				stash->size = 0;
+				stash->head = 0;
+				stash->tail = 0;
+				pthread_mutex_lock(&target->mutex);
+				entry->stash = stash;
+				pthread_mutex_unlock(&target->mutex);
+			}
+
+			entry->stash->forward = 0;
+			return entry->stash;
+		}
+
 		entry->error = EBADMSG;
 		errno = EBADMSG;
 		return NULL;
@@ -1425,6 +1596,116 @@ poller_message_t *Communicator::create_request(void *context)
 	}
 
 	return in;
+}
+
+int Communicator::append_stash(const void *buf, size_t *size,
+							   poller_message_t *msg)
+{
+	struct CommStash *stash = (struct CommStash *)msg;
+	struct CommConnEntry *entry = stash->entry;
+	CommTarget *target = entry->target;
+	poller_message_t *in;
+	int ret = 1;
+
+	if (!stash->forward)
+	{
+		pthread_mutex_lock(&target->mutex);
+		if (entry->state == CONN_STATE_SUCCESS ||
+			entry->state == CONN_STATE_IDLE)
+		{
+			ret = __stash_put(buf, *size, entry->service->pipeline_size_limit,
+							  stash);
+			if (ret < 0)
+				entry->error = errno;
+		}
+
+		pthread_mutex_unlock(&target->mutex);
+		if (ret <= 0)
+			return ret;
+
+		/* The request in process was replied synchronously meanwhile. */
+		in = Communicator::create_request(entry);
+		if (!in)
+			return -1;
+
+		stash->forward = 1;
+	}
+	else
+		in = entry->session->in;
+
+	ret = Communicator::append_message(buf, size, in);
+	if (ret > 0)
+		stash->forward = 0;
+
+	return ret;
+}
+
+/* Called after the reply finished asynchronously. There is no poller node
+ * of the connection, so no data can be appended to the stash concurrently. */
+int Communicator::takeover_stash(struct CommConnEntry *entry,
+								 CommSession **next, int *timeout)
+{
+	struct CommStash *stash = entry->stash;
+	CommTarget *target = entry->target;
+	CommSession *session;
+	CommMessageIn *in;
+	size_t n;
+	int ret;
+
+	session = entry->service->new_session(entry->seq, entry->conn);
+	if (!session)
+		return -1;
+
+	session->passive = 1;
+	entry->session = session;
+	session->target = target;
+	session->conn = entry->conn;
+	session->seq = entry->seq++;
+	session->out = NULL;
+	session->in = NULL;
+
+	*timeout = Communicator::first_timeout_recv(session);
+	((CommServiceTarget *)target)->incref();
+	*next = session;
+
+	in = session->message_in();
+	if (!in)
+		return -1;
+
+	in->poller_message_t::append = Communicator::append_message;
+	in->entry = entry;
+	session->in = in;
+	do
+	{
+		n = stash->tail - stash->head;
+		ret = in->append(stash->buf + stash->head, &n);
+		if (ret < 0)
+			return -1;
+
+		stash->head += n;
+	} while (ret == 0 && stash->head != stash->tail);
+
+	if (stash->head == stash->tail)
+	{
+		free(stash->buf);
+		stash->buf = NULL;
+		stash->size = 0;
+		stash->head = 0;
+		stash->tail = 0;
+	}
+
+	if (ret > 0)
+		*timeout = -1;
+	else
+	{
+		/* Partial message. The rest is to be forwarded by the stash. */
+		if (session->timeout != 0)
+			*timeout = Communicator::append_timeout(session);
+
+		stash->forward = 1;
+	}
+
+	return ret;
 }
 
 poller_message_t *Communicator::create_reply(void *context)
@@ -1729,6 +2010,7 @@ struct CommConnEntry *Communicator::launch_conn(CommSession *session,
 				{
 					entry->seq = 0;
 					entry->mpoller = NULL;
+					entry->stash = NULL;
 					entry->service = NULL;
 					entry->target = target;
 					entry->session = session;

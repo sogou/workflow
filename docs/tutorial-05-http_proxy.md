@@ -46,6 +46,7 @@ static constexpr struct WFServerParams HTTP_SERVER_PARAMS_DEFAULT =
     .keep_alive_timeout     =    60 * 1000,
     .request_size_limit     =    (size_t)-1,
     .ssl_accept_timeout     =    10 * 1000,
+    .pipeline_size_limit    =    0,
 };
 ~~~
 transport_type：传输层协议，默认为TCP。除了TT_TCP外，可选择的还有TT_UDP和Linux下支持的TT_SCTP。  
@@ -55,6 +56,7 @@ receive_timeout：接收一条完整的请求超时时间为-1，无限。
 keep_alive_timeout：连接保持1分钟。  
 request_size_limit：请求包最大大小，无限制。  
 ssl_accept_timeout：完成ssl握手超时，10秒。  
+pipeline_size_limit：处理一个请求期间，最多暂存多少字节的后续pipelining请求数据，超出则关闭连接。默认为0，即不支持pipelining。  
 参数里没有send_timeout，即完整的回复超时。这个参数需要每次请求根据自己回复包的大小来确定。  
 
 # 代理服务器业务逻辑

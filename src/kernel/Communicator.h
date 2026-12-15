@@ -194,6 +194,13 @@ protected:
 
 	SSL_CTX *get_ssl_ctx() const { return this->ssl_ctx; }
 
+	/* Max size of pipelined data buffered while a request is in process.
+	 * 0 (default) disables request pipelining. */
+	void set_pipeline_size_limit(size_t size_limit)
+	{
+		this->pipeline_size_limit = size_limit;
+	}
+
 private:
 	virtual CommSession *new_session(long long seq, CommConnection *conn) = 0;
 	virtual void handle_stop(int error) { }
@@ -219,6 +226,7 @@ private:
 	int response_timeout;
 	int ssl_accept_timeout;
 	SSL_CTX *ssl_ctx;
+	size_t pipeline_size_limit;
 
 private:
 	void incref();
@@ -377,11 +385,18 @@ private:
 	static int first_timeout_send(CommSession *session);
 	static int first_timeout_recv(CommSession *session);
 
+	static int append_timeout(CommSession *session);
+
 	static int append_message(const void *buf, size_t *size,
 							  poller_message_t *msg);
 
 	static poller_message_t *create_request(void *context);
 	static poller_message_t *create_reply(void *context);
+
+	static int append_stash(const void *buf, size_t *size,
+							poller_message_t *msg);
+	static int takeover_stash(struct CommConnEntry *entry,
+							  CommSession **next, int *timeout);
 
 	static int recv_request(const void *buf, size_t size,
 							struct CommConnEntry *entry);

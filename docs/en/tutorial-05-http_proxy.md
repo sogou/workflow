@@ -48,6 +48,7 @@ static constexpr struct WFServerParams HTTP_SERVER_PARAMS_DEFAULT =
     .keep_alive_timeout     =    60 * 1000,
     .request_size_limit     =    (size_t)-1,
     .ssl_accept_timeout     =    10 * 1000,
+    .pipeline_size_limit    =    0,
 };
 ~~~
 **transport\_type**: the transport layer protocol. Besides the default type TT_TCP, you may specify TT_UDP, or TT_SCTP on Linux platform.  
@@ -57,6 +58,7 @@ static constexpr struct WFServerParams HTTP_SERVER_PARAMS_DEFAULT =
 **keep\_alive\_timeout**: set the maximum duration for maintaining a connection. The default setting is 1 minute.   
 **request\_size\_limit**: set the maximum size of a request packet. The default setting is unlimited packet size.   
 **ssl\_accept\_timeout**: set the maximum duration for an SSL handshake. The default setting is 10 seconds.   
+**pipeline\_size\_limit**: set the maximum size of pipelined request data buffered while a request is being processed. The connection is closed when it is exceeded. The default setting is 0, which disables request pipelining.   
 There is no **send\_timeout** in the parameters. **send\_timeout** sets the timeout for sending a complete response. This parameter should be determined according to the size of the response packet.
 
 # Business logic of a proxy server

@@ -17,7 +17,7 @@ function all_tests()
     for _, x in ipairs(os.files("**.cc")) do
         local item = {}
         local s = path.filename(x)
-        if ((s == "upstream_unittest.cc" and not has_config("upstream")) or
+        if ((s:match("^upstream_") and not has_config("upstream")) or
             (s == "redis_unittest.cc" and not has_config("redis")) or
             (s == "mysql_unittest.cc" and not has_config("mysql"))) then
         else

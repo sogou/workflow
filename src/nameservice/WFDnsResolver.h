@@ -81,7 +81,7 @@ protected:
 	struct EndpointParams ep_params_;
 
 private:
-	const char *host_;
+	std::string host_;
 	unsigned short port_;
 	bool has_next_;
 	bool in_guard_;

@@ -89,10 +89,18 @@ bool ComplexDnsTask::init_success()
 	if (!this->route_result_.request_object)
 	{
 		enum TransportType type = this->get_transport_type();
+		const char *uri_host = uri_.host ? uri_.host : "";
+		size_t len = strlen(uri_host);
 		struct addrinfo *addr;
+		std::string name;
 		int ret;
 
-		ret = getaddrinfo(uri_.host, uri_.port, &hints, &addr);
+		if (uri_host[0] == '[' && uri_host[len - 1] == ']')
+			name.assign(uri_host + 1, len - 2);
+		else
+			name.assign(uri_host, len);
+
+		ret = getaddrinfo(name.c_str(), uri_.port, &hints, &addr);
 		if (ret != 0)
 		{
 			this->state = WFT_STATE_DNS_ERROR;
@@ -102,7 +110,7 @@ bool ComplexDnsTask::init_success()
 
 		auto *ep = &WFGlobal::get_global_settings()->dns_server_params;
 		ret = WFGlobal::get_route_manager()->get(type, addr, info_, ep,
-												 uri_.host, route_result_);
+												 name, route_result_);
 		freeaddrinfo(addr);
 		if (ret < 0)
 		{

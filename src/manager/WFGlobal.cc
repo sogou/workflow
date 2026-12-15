@@ -418,7 +418,17 @@ static std::string __dns_server_url(const std::string& url,
 
 	if (URIParser::parse(host, uri) == 0 && uri.host && uri.host[0])
 	{
-		if (getaddrinfo(uri.host, "53", hints, &res) == 0)
+		const char *ip = uri.host;
+		size_t len = strlen(ip);
+		std::string tmp;
+
+		if (ip[0] == '[' && ip[len - 1] == ']')
+		{
+			tmp.assign(ip + 1, len - 2);
+			ip = tmp.c_str();
+		}
+
+		if (getaddrinfo(ip, "53", hints, &res) == 0)
 		{
 			freeaddrinfo(res);
 			return host;

@@ -163,7 +163,8 @@ public:
 	/**
 	 * @brief      Add server into one upstream, with default config
 	 * @param[in]  name             upstream name
-	 * @param[in]  address          ip OR host OR ip:port OR host:port OR /unix-domain-socket
+	 * @param[in]  address          ipv4 OR host OR ipv4:port OR host:port OR
+	 *                              [ipv6] OR [ipv6]:port OR /unix-domain-socket
 	 * @return     success/fail
 	 * @retval     0                success
 	 * @retval     -1               fail, more info see errno
@@ -175,7 +176,8 @@ public:
 	/**
 	 * @brief      Add server into one upstream, with custom config
 	 * @param[in]  name             upstream name
-	 * @param[in]  address          ip OR host OR ip:port OR host:port OR /unix-domain-socket
+	 * @param[in]  address          ipv4 OR host OR ipv4:port OR host:port OR
+	 *                              [ipv6] OR [ipv6]:port OR /unix-domain-socket
 	 * @param[in]  address_params   custom config for this target server
 	 * @return     success/fail
 	 * @retval     0                success

@@ -77,8 +77,6 @@ PolicyAddrParams::PolicyAddrParams(const struct AddressParams *params) :
 EndpointAddress::EndpointAddress(const std::string& address,
 								 PolicyAddrParams *address_params)
 {
-	std::vector<std::string> arr = StringUtil::split(address, ':');
-
 	this->params = address_params;
 	if (this->params->max_fails == 0)
 		this->params->max_fails = 1;
@@ -89,15 +87,19 @@ EndpointAddress::EndpointAddress(const std::string& address,
 	this->entry.list.next = NULL;
 	this->entry.ptr = this;
 
-	if (arr.size() == 0)
-		this->host = "";
-	else
-		this->host = arr[0];
+	if (!address.empty())
+	{
+		size_t pos = address.rfind(':');
 
-	if (arr.size() <= 1)
-		this->port = "";
-	else
-		this->port = arr[1];
+		// ipv6 must has brackets
+		if (pos != std::string::npos && address.back() != ']')
+		{
+			this->host = address.substr(0, pos);
+			this->port = address.substr(pos + 1);
+		}
+		else
+			this->host = address;
+	}
 }
 
 class WFSGResolverTask : public WFResolverTask

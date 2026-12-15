@@ -77,10 +77,10 @@ int decode_string(const unsigned char **str, unsigned long long *len,
 	if (decode_length_safe(&length, pos, end) <= 0)
 		return 0;
 
-	if (length == (~0ULL))
+	if (length == ~0ULL)
 		length = 0;
 
-	if (*pos + length > end)
+	if ((unsigned long long)(end - *pos) < length)
 		return 0;
 
 	*len = length;

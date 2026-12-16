@@ -439,25 +439,22 @@ URIParser::split_query_strict(const std::string &query)
 		if (ele.empty())
 			continue;
 
-		std::vector<std::string> kv = StringUtil::split(ele, '=');
-		size_t kv_size = kv.size();
-		std::string& key = kv[0];
+		std::string key;
+		std::string val;
+		size_t pos = ele.find('=');
+
+		if (pos == std::string::npos)
+			key = ele;
+		else
+		{
+			key = ele.substr(0, pos);
+			val = ele.substr(pos + 1);
+		}
 
 		if (key.empty())
 			continue;
 
-		if (kv_size == 1)
-		{
-			res[key].emplace_back();
-			continue;
-		}
-
-		std::string& val = kv[1];
-
-		if (val.empty())
-			res[key].emplace_back();
-		else
-			res[key].emplace_back(std::move(val));
+		res[std::move(key)].emplace_back(std::move(val));
 	}
 
 	return res;
@@ -480,25 +477,22 @@ std::map<std::string, std::string> URIParser::split_query(const std::string &que
 		if (ele.empty())
 			continue;
 
-		std::vector<std::string> kv = StringUtil::split(ele, '=');
-		size_t kv_size = kv.size();
-		std::string& key = kv[0];
+		std::string key;
+		std::string val;
+		size_t pos = ele.find('=');
+
+		if (pos == std::string::npos)
+			key = ele;
+		else
+		{
+			key = ele.substr(0, pos);
+			val = ele.substr(pos + 1);
+		}
 
 		if (key.empty() || res.count(key) > 0)
 			continue;
 
-		if (kv_size == 1)
-		{
-			res.emplace(std::move(key), "");
-			continue;
-		}
-
-		std::string& val = kv[1];
-
-		if (val.empty())
-			res.emplace(std::move(key), "");
-		else
-			res.emplace(std::move(key), std::move(val));
+		res.emplace(std::move(key), std::move(val));
 	}
 
 	return res;

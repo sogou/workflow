@@ -213,3 +213,30 @@ TEST(uriparser_unittest, parse)
 	EXPECT_EQ(strcmp(uri.query, "aaa/=bbb"), 0);
 }
 
+
+TEST(uriparser_unittest, split_query_with_equals)
+{
+	std::map<std::string, std::string> res =
+		URIParser::split_query("token=abc==&sig=aGVsbG8=&k=v1=v2&flag");
+
+	ASSERT_EQ(res.size(), 4U);
+	EXPECT_EQ(res["token"], "abc==");
+	EXPECT_EQ(res["sig"], "aGVsbG8=");
+	EXPECT_EQ(res["k"], "v1=v2");
+	EXPECT_EQ(res["flag"], "");
+}
+
+TEST(uriparser_unittest, split_query_strict_with_equals)
+{
+	std::map<std::string, std::vector<std::string>> res =
+		URIParser::split_query_strict("token=abc==&k=v1=v2&k=v3&flag");
+
+	ASSERT_EQ(res.size(), 3U);
+	ASSERT_EQ(res["k"].size(), 2U);
+	EXPECT_EQ(res["k"][0], "v1=v2");
+	EXPECT_EQ(res["k"][1], "v3");
+	ASSERT_EQ(res["token"].size(), 1U);
+	EXPECT_EQ(res["token"][0], "abc==");
+	ASSERT_EQ(res["flag"].size(), 1U);
+	EXPECT_EQ(res["flag"][0], "");
+}

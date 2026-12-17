@@ -43,6 +43,7 @@ set(TEST_LIST
 	graph_unittest
 	memory_unittest
 	upstream_unittest
+	upstream_hash_unittest
 	dns_unittest
 	resource_unittest
 	uriparser_unittest
@@ -66,3 +67,6 @@ if (NOT ${CMAKE_MEMORYCHECK_COMMAND} STREQUAL "CMAKE_MEMORYCHECK_COMMAND-NOTFOUN
 		add_test(${src}-memory-check ${memcheck_command} ./${src})
 	endforeach()
 endif ()
+
+# A regression in hash ring traversal can otherwise spin indefinitely.
+set_tests_properties(upstream_hash_unittest PROPERTIES TIMEOUT 10)

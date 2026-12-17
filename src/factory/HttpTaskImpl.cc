@@ -542,7 +542,21 @@ int ComplexHttpProxyTask::init_ssl_connection()
 	if (!ssl)
 		return -1;
 
-	SSL_set_tlsext_host_name(ssl, user_uri_.host);
+	const char *host = user_uri_.host ? user_uri_.host : "";
+	if (host[0] == '[')
+	{
+		size_t host_len = strlen(host);
+		if (host[host_len - 1] == ']')
+		{
+			std::string host_str(host + 1, host_len - 2);
+			SSL_set_tlsext_host_name(ssl, host_str.c_str());
+		}
+		else
+			SSL_set_tlsext_host_name(ssl, host);
+	}
+	else
+		SSL_set_tlsext_host_name(ssl, host);
+
 	SSL_set_connect_state(ssl);
 
 	conn = this->ComplexHttpTask::get_connection();

@@ -403,17 +403,17 @@ EndpointAddress *UPSGroupPolicy::consistent_hash_with_group(unsigned int hash,
 	std::map<unsigned int, EndpointAddress *>::iterator it;
 	it = this->addr_hash.lower_bound(hash);
 
-	if (it == this->addr_hash.end())
-		it = this->addr_hash.begin();
-
-	while (!this->is_alive(it->second))
+	// nalives includes backups, but only main servers are on the ring.
+	for (size_t left = this->addr_hash.size(); left > 0; --left, ++it)
 	{
-		it++;
 		if (it == this->addr_hash.end())
 			it = this->addr_hash.begin();
+
+		if (this->is_alive(it->second))
+			return this->check_and_get(it->second, false, tracing);
 	}
 
-	return this->check_and_get(it->second, false, tracing);
+	return NULL;
 }
 
 #define VIRTUAL_GROUP_SIZE	16

@@ -29,6 +29,7 @@
 #define REDIS_MSGBUF_INIT_SIZE		8
 #define REDIS_REPLY_DEPTH_LIMIT		64
 #define REDIS_ARRAY_SIZE_LIMIT		(4 * 1024 * 1024)
+#define REDIS_ARRAY_CAP_INIT		64
 
 enum
 {
@@ -45,6 +46,8 @@ struct __redis_read_record
 {
 	struct list_head list;
 	redis_reply_t *reply;
+	size_t arr_size;
+	size_t cur_cap;
 };
 
 void redis_reply_deinit(redis_reply_t *reply)
@@ -108,6 +111,45 @@ int redis_reply_set_array(size_t size, redis_reply_t *reply)
 	return 0;
 }
 
+static int __redis_set_array_lazy(size_t size, redis_reply_t *reply)
+{
+	redis_reply_t **element = (redis_reply_t **)malloc(size * sizeof (void *));
+
+	if (!element)
+		return -1;
+
+	redis_reply_deinit(reply);
+	reply->element = element;
+	reply->elements = 0;
+	reply->type = REDIS_REPLY_TYPE_ARRAY;
+	return 0;
+}
+
+static int __redis_expand_array_lazy(size_t size, redis_reply_t *reply)
+{
+	redis_reply_t **element;
+
+	element = (redis_reply_t **)realloc(reply->element, size * sizeof (void *));
+	if (!element)
+		return -1;
+
+	reply->element = element;
+	return 0;
+}
+
+static redis_reply_t *__redis_array_add_element(redis_reply_t *reply)
+{
+	redis_reply_t *element = (redis_reply_t *)malloc(sizeof (redis_reply_t));
+
+	if (element)
+	{
+		redis_reply_init(element);
+		reply->element[reply->elements++] = element;
+	}
+
+	return element;
+}
+
 static int __redis_parse_type(char ch, redis_parser_t *parser)
 {
 	switch (ch)
@@ -149,10 +191,12 @@ static int __redis_parse_line(redis_parser_t *parser)
 	size_t slen = parser->findidx - parser->msgidx;
 	const char *offset = (const char *)parser->msgidx;
 	struct __redis_read_record *node;
+	redis_reply_t *arr;
+	redis_reply_t *child;
+	size_t cur_cap;
 	long long depth;
 	char data[32];
 	size_t n;
-	size_t i;
 
 	depth = parser->cur->integer + 1;
 	parser->cur->integer = 0;
@@ -219,30 +263,37 @@ static int __redis_parse_line(redis_parser_t *parser)
 		if (n > REDIS_ARRAY_SIZE_LIMIT)
 			return -2;
 
+		cur_cap = (n > REDIS_ARRAY_CAP_INIT) ? REDIS_ARRAY_CAP_INIT : n;
 		parser->nleft += n;
-		if (redis_reply_set_array(n, parser->cur) < 0)
+		if (__redis_set_array_lazy(cur_cap, parser->cur) < 0)
 			return -1;
 
 		if (n == 0)
 			return 1;
 
 		parser->nleft--;
-		for (i = 0; i < n - 1; i++)
+		arr = parser->cur;
+		if (n > 1)
 		{
+			arr->integer = depth;
 			node = (struct __redis_read_record *)malloc(sizeof *node);
 			if (!node)
 				return -1;
 
-			node->reply = parser->cur->element[n - 1 - i];
-			node->reply->integer = depth;
+			node->reply = arr;
+			node->arr_size = n;
+			node->cur_cap = cur_cap;
 			list_add(&node->list, &parser->read_list);
 		}
 
-		parser->cur = parser->cur->element[0];
-		parser->cur->integer = depth;
+		child = __redis_array_add_element(arr);
+		if (!child)
+			return -1;
+
+		child->integer = depth;
+		parser->cur = child;
 		parser->status = REDIS_GET_TYPE;
 		return 0;
-
 	}
 
 	return -2;
@@ -478,15 +529,39 @@ int redis_parser_append_message(const void *buf, size_t *size,
 		if (ret == 1)
 		{
 			struct list_head *lnext = parser->read_list.next;
-			struct __redis_read_record *next;
+			struct __redis_read_record *record;
+			redis_reply_t *arr;
+			redis_reply_t *child;
 
 			parser->nleft--;
 			if (lnext && lnext != &parser->read_list)
 			{
-				next = list_entry(lnext, struct __redis_read_record, list);
-				parser->cur = next->reply;
-				list_del(lnext);
-				free(next);
+				record = list_entry(lnext, struct __redis_read_record, list);
+
+				arr = record->reply;
+				if (arr->elements == record->cur_cap)
+				{
+					record->cur_cap *= 2;
+					if (record->cur_cap > record->arr_size)
+						record->cur_cap = record->arr_size;
+
+					if (__redis_expand_array_lazy(record->cur_cap, arr) < 0)
+						return -1;
+				}
+
+				child = __redis_array_add_element(arr);
+				if (!child)
+					return -1;
+
+				child->integer = arr->integer;
+				if (arr->elements == record->arr_size)
+				{
+					arr->integer = 0;
+					list_del(lnext);
+					free(record);
+				}
+
+				parser->cur = child;
 			}
 
 			if (parser->nleft > 0)

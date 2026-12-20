@@ -20,7 +20,9 @@
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
 #include <pthread.h>
+#endif
 #include "rbtree.h"
 #include "WFNameService.h"
 

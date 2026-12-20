@@ -16,7 +16,11 @@
   Authors: Xie Han (xiehan@sogou-inc.com)
 */
 
+#ifndef _WIN32
 #include <sys/types.h>
+#else
+#include "win_compat.h"
+#endif
 #include <errno.h>
 #include <time.h>
 #include <utility>

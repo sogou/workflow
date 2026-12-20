@@ -16,11 +16,15 @@
   Authors: Wu Jiaxu (wujiaxu@sogou-inc.com)
 */
 
+#ifndef _WIN32
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <netdb.h>
+#else
+#include "win_compat.h"
+#endif
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
@@ -53,7 +57,15 @@ private:
 		socklen_t addrlen;
 
 		this->get_addr(&addr, &addrlen);
+#ifdef _WIN32
+		{
+			SOCKET s = WSASocketW(addr->sa_family, SOCK_DGRAM, 0,
+								  NULL, 0, WSA_FLAG_OVERLAPPED);
+			return s == INVALID_SOCKET ? -1 : fd_from_sock(s);
+		}
+#else
 		return socket(addr->sa_family, SOCK_DGRAM, 0);
+#endif
 	}
 };
 
@@ -67,7 +79,15 @@ private:
 		socklen_t addrlen;
 
 		this->get_addr(&addr, &addrlen);
+#ifdef _WIN32
+		{
+			SOCKET s = WSASocketW(addr->sa_family, SOCK_STREAM, IPPROTO_SCTP,
+								  NULL, 0, WSA_FLAG_OVERLAPPED);
+			return s == INVALID_SOCKET ? -1 : fd_from_sock(s);
+		}
+#else
 		return socket(addr->sa_family, SOCK_STREAM, IPPROTO_SCTP);
+#endif
 	}
 #else
 	virtual int create_connect_fd()

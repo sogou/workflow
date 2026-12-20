@@ -19,7 +19,11 @@
 #ifndef _MYSQL_BYTEORDER_H_
 #define _MYSQL_BYTEORDER_H_
 
+#ifndef _WIN32
 #include <sys/types.h>
+#else
+#include "win_compat.h"
+#endif
 #include <string.h>
 #include <stdint.h>
 

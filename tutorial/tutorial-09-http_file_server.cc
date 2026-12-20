@@ -1,6 +1,10 @@
 #include <signal.h>
+#ifndef _WIN32
 #include <fcntl.h>
 #include <unistd.h>
+#else
+#include "workflow/win_compat.h"
+#endif
 #include <stdlib.h>
 #include <stdio.h>
 #include <utility>

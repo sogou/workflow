@@ -16,7 +16,11 @@
   Authors: Wu Jiaxu (wujiaxu@sogou-inc.com)
 */
 
+#ifndef _WIN32
 #include <sys/uio.h>
+#else
+#include "win_compat.h"
+#endif
 #include "WFMySQLServer.h"
 
 WFConnection *WFMySQLServer::new_connection(int accept_fd)
@@ -34,8 +38,28 @@ WFConnection *WFMySQLServer::new_connection(int accept_fd)
 		count = resp.encode(vec, 8);
 		if (count >= 0)
 		{
+#ifdef _WIN32
+			int written = 0;
+			int i;
+
+			for (i = 0; i < count; i++)
+			{
+				int n = send(sock_from_fd(accept_fd),
+							 (const char *)vec[i].iov_base,
+							 (int)vec[i].iov_len, 0);
+
+				if (n < 0)
+					break;
+
+				written += n;
+			}
+
+			if (i == count && written >= 0)
+				return conn;
+#else
 			if (writev(accept_fd, vec, count) >= 0)
 				return conn;
+#endif
 		}
 
 		this->delete_connection(conn);

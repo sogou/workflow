@@ -2,9 +2,9 @@ name: ci build
 
 on:
   push:
-    branches: [ master ]
+    branches: [ main ]
   pull_request:
-    branches: [ master ]
+    branches: [ main ]
 
 jobs:
 
@@ -19,7 +19,7 @@ jobs:
        sudo apt-get install -y cmake g++ libgtest-dev make libssl-dev
        sudo apt-get install -y valgrind
        sudo apt-get install -y libsnappy-dev libzstd-dev liblz4-dev
-    - uses: actions/checkout@v2
+    - uses: actions/checkout@v6
     - name: make
       run: make KAFKA=y
     - name: make check
@@ -34,7 +34,7 @@ jobs:
       image: fedora:latest
 
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v6
     - run: cat /etc/os-release
     - name: install dependencies
       run: |
@@ -53,7 +53,7 @@ jobs:
     name: freebsd
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v6
     - name: Build and test on FreeBSD
       uses: vmactions/freebsd-vm@v1
       with:
@@ -70,3 +70,127 @@ jobs:
           gmake KAFKA=y
           gmake check KAFKA=y
           gmake tutorial KAFKA=y
+
+  windows-msys2:
+    name: windows
+    runs-on: windows-latest
+
+    steps:
+    - uses: actions/checkout@v6
+    - name: setup msys2
+      uses: msys2/setup-msys2@v2
+      with:
+        msystem: UCRT64
+        update: true
+        install: >-
+          mingw-w64-ucrt-x86_64-gcc
+          mingw-w64-ucrt-x86_64-cmake
+          mingw-w64-ucrt-x86_64-ninja
+          mingw-w64-ucrt-x86_64-openssl
+          mingw-w64-ucrt-x86_64-gtest
+          mingw-w64-ucrt-x86_64-zlib
+    - name: build
+      shell: msys2 {0}
+      run: |
+        cmake -S . -B build_lib -G Ninja -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_PREFIX_PATH="$(cygpath -w "$MINGW_PREFIX")"
+        cmake --build build_lib
+    - name: build tutorial
+      shell: msys2 {0}
+      run: |
+        cmake -S tutorial -B build_tutorial -G Ninja -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_PREFIX_PATH="$(cygpath -w "$MINGW_PREFIX")"
+        cmake --build build_tutorial
+    - name: build test
+      shell: msys2 {0}
+      run: |
+        cmake -S test -B build_test -G Ninja -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_PREFIX_PATH="$(cygpath -w "$MINGW_PREFIX")" \
+          -DGTEST_ROOT="$(cygpath -w "$MINGW_PREFIX")"
+        cmake --build build_test --target \
+          task_unittest algo_unittest http_unittest redis_unittest mysql_unittest \
+          facilities_unittest graph_unittest memory_unittest upstream_unittest \
+          upstream_hash_unittest dns_unittest resource_unittest uriparser_unittest \
+          file_unittest server_unittest dns_server_unittest hosts_unittest
+    - name: run test
+      shell: msys2 {0}
+      run: |
+        timeout 300 ctest --test-dir build_test --output-on-failure
+
+  windows-msvc:
+    name: windows (msvc)
+    runs-on: windows-latest
+    env:
+      VCPKG_TRIPLET: x64-windows-static-md
+
+    steps:
+    - uses: actions/checkout@v6
+    - name: install dependencies
+      run: vcpkg install --triplet $env:VCPKG_TRIPLET openssl gtest
+    - name: build
+      run: |
+        cmake -S . -B build_lib "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" "-DVCPKG_TARGET_TRIPLET=$env:VCPKG_TRIPLET"
+        cmake --build build_lib --config Release
+    - name: build tutorial
+      run: |
+        cmake -S tutorial -B build_tutorial "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" "-DVCPKG_TARGET_TRIPLET=$env:VCPKG_TRIPLET"
+        cmake --build build_tutorial --config Release
+    - name: build test
+      run: |
+        cmake -S test -B build_test "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" "-DVCPKG_TARGET_TRIPLET=$env:VCPKG_TRIPLET"
+        cmake --build build_test --config Release --target task_unittest algo_unittest http_unittest redis_unittest mysql_unittest facilities_unittest graph_unittest memory_unittest upstream_unittest upstream_hash_unittest dns_unittest resource_unittest uriparser_unittest file_unittest server_unittest dns_server_unittest hosts_unittest
+    - name: run test
+      run: ctest --test-dir build_test -C Release --output-on-failure --timeout 300
+
+  ubuntu-bazel:
+    name: ubuntu (bazel)
+    runs-on: ubuntu-latest
+    env:
+      USE_BAZEL_VERSION: 6.5.0
+
+    steps:
+    - uses: actions/checkout@v6
+    - name: setup
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libssl-dev libsnappy-dev libzstd-dev liblz4-dev
+    - name: install bazelisk
+      run: |
+        curl -fsSL -o bazelisk https://github.com/bazelbuild/bazelisk/releases/latest/download/bazelisk-linux-amd64
+        chmod +x bazelisk
+        sudo mv bazelisk /usr/local/bin/bazel
+    - name: build
+      run: bazel build //...
+
+  windows-bazel:
+    name: windows (bazel)
+    runs-on: windows-latest
+    env:
+      USE_BAZEL_VERSION: 6.5.0
+
+    steps:
+    - uses: actions/checkout@v6
+    - name: setup msys2
+      uses: msys2/setup-msys2@v2
+      with:
+        msystem: MINGW64
+        update: true
+        install: >-
+          mingw-w64-x86_64-gcc
+          mingw-w64-x86_64-openssl
+          mingw-w64-x86_64-zlib
+          curl
+          unzip
+          zip
+    - name: build
+      shell: msys2 {0}
+      run: |
+        export MSYS2_ARG_CONV_EXCL='*'
+        curl -fsSL -o bazel.exe https://github.com/bazelbuild/bazelisk/releases/latest/download/bazelisk-windows-amd64.exe
+        chmod +x bazel.exe
+        ./bazel.exe build \
+          --cpu=x64_windows --compiler=mingw-gcc \
+          --extra_toolchains=@local_config_cc//:cc-toolchain-x64_windows_mingw \
+          --host_platform=//:windows_mingw --platforms=//:windows_mingw \
+          --incompatible_enable_cc_toolchain_resolution \
+          //:common //:http //:redis //:mysql //:upstream //:consul

@@ -16,7 +16,11 @@
   Authors: Xie Han (xiehan@sogou-inc.com)
 */
 
+#ifndef _WIN32
 #include <sys/uio.h>
+#else
+#include "win_compat.h"
+#endif
 #include <stddef.h>
 #include <string.h>
 #include "list.h"

@@ -18,11 +18,17 @@
            Li Yingxin (liyingxin@sogou-inc.com)
 */
 
+#ifndef _WIN32
 #include <sys/types.h>
 #include <sys/socket.h>
+#else
+#include "win_compat.h"
+#endif
 #include <errno.h>
 #include <time.h>
+#ifndef _WIN32
 #include <netdb.h>
+#endif
 #include <stdio.h>
 #include <string>
 #include <functional>

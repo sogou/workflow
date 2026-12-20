@@ -20,9 +20,13 @@
 #define _KAFKA_DATATYPES_H_
 
 #include <assert.h>
+#ifndef _WIN32
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#else
+#include "win_compat.h"
+#endif
 #include <utility>
 #include <string.h>
 #include <vector>

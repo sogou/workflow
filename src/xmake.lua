@@ -8,6 +8,8 @@ after_build(function (target)
     shared_suffix = "*.so"
     if is_plat("macosx") then
         shared_suffix = "*.dylib"
+    elseif is_plat("windows") then
+        shared_suffix = "*.dll"
     end
     if target:is_static() then
         os.mv(path.join("$(projectdir)", target:targetdir(), "*.a"), lib_dir)
@@ -29,6 +31,20 @@ target("workflow")
 
         os.cp(path.join("$(projectdir)", "src/include/**.h"), include_path)
         os.cp(path.join("$(projectdir)", "src/include/**.inl"), include_path)
+        if is_plat("windows") then
+            -- replace the kernel headers (symlinks to src/kernel) with the
+            -- Windows ones
+            for _, f in ipairs(os.files(path.join("$(projectdir)", "src/include/workflow/*.h"))) do
+                local name = path.filename(f)
+                local probe = io.open(path.join("$(projectdir)", "src/kernel_win", name), "r")
+                if probe then
+                    probe:close()
+                    os.cp(path.join("$(projectdir)", "src/kernel_win", name), include_path)
+                end
+            end
+            os.cp(path.join("$(projectdir)", "src/kernel_win/*.h"), include_path)
+            os.cp(path.join("$(projectdir)", "src/kernel_win/win_include/*.h"), include_path)
+        end
     end)
 
     after_clean(function (target)

@@ -17,8 +17,12 @@
            Li Jinghao (lijinghao@sogou-inc.com)
 */
 
+#ifndef _WIN32
 #include <fcntl.h>
 #include <unistd.h>
+#else
+#include "win_compat.h"
+#endif
 #include <string>
 #include "WFGlobal.h"
 #include "WFTaskFactory.h"
@@ -160,7 +164,11 @@ public:
 protected:
 	virtual int prepare()
 	{
+#ifdef _WIN32
+		this->args.fd = _open(this->pathname.c_str(), O_RDONLY | O_BINARY);
+#else
 		this->args.fd = open(this->pathname.c_str(), O_RDONLY);
+#endif
 		if (this->args.fd < 0)
 			return -1;
 
@@ -195,7 +203,12 @@ public:
 protected:
 	virtual int prepare()
 	{
+#ifdef _WIN32
+		this->args.fd = _open(this->pathname.c_str(),
+							  O_WRONLY | O_CREAT | O_BINARY, _S_IREAD | _S_IWRITE);
+#else
 		this->args.fd = open(this->pathname.c_str(), O_WRONLY | O_CREAT, 0644);
+#endif
 		if (this->args.fd < 0)
 			return -1;
 
@@ -231,7 +244,11 @@ public:
 protected:
 	virtual int prepare()
 	{
+#ifdef _WIN32
+		this->args.fd = _open(this->pathname.c_str(), O_RDONLY | O_BINARY);
+#else
 		this->args.fd = open(this->pathname.c_str(), O_RDONLY);
+#endif
 		if (this->args.fd < 0)
 			return -1;
 
@@ -267,7 +284,13 @@ public:
 protected:
 	virtual int prepare()
 	{
+#ifdef _WIN32
+		this->args.fd = _open(this->pathname.c_str(),
+							  O_WRONLY | O_CREAT | O_BINARY,
+							  _S_IREAD | _S_IWRITE);
+#else
 		this->args.fd = open(this->pathname.c_str(), O_WRONLY | O_CREAT, 0644);
+#endif
 		if (this->args.fd < 0)
 			return -1;
 

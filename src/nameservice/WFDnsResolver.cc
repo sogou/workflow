@@ -18,13 +18,19 @@
            Wu Jiaxu (wujiaxu@sogou-inc.com)
 */
 
+#ifndef _WIN32
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#else
+#include "win_compat.h"
+#endif
 #include <errno.h>
+#ifndef _WIN32
 #include <netdb.h>
+#endif
 #include <stdlib.h>
 #include <stdio.h>
 #include <stdint.h>
@@ -153,6 +159,11 @@ private:
 
 void DnsRoutine::run_local_path(const std::string& path, DnsOutput *out)
 {
+#ifdef _WIN32
+	// Unix domain socket paths are not supported by the Windows port.
+	(void)path;
+	out->error_ = EAI_SYSTEM;
+#else
 	struct sockaddr_un *sun = NULL;
 
 	if (path.size() + 1 <= sizeof sun->sun_path)
@@ -179,6 +190,7 @@ void DnsRoutine::run_local_path(const std::string& path, DnsOutput *out)
 		errno = EINVAL;
 
 	out->error_ = EAI_SYSTEM;
+#endif
 }
 
 void DnsRoutine::run(const DnsInput *in, DnsOutput *out)
@@ -482,6 +494,22 @@ void WFResolverTask::dispatch()
 	}
 
 	const char *hosts = WFGlobal::get_global_settings()->hosts_path;
+#ifdef _WIN32
+	if (hosts && strcmp(hosts, "/etc/hosts") == 0)
+	{
+		static const std::string win_hosts = []() {
+			char dir[MAX_PATH];
+			UINT len = GetSystemDirectoryA(dir, MAX_PATH);
+
+			if (len > 0 && len < MAX_PATH)
+				return std::string(dir) + "\\drivers\\etc\\hosts";
+
+			return std::string("/etc/hosts");
+		}();
+
+		hosts = win_hosts.c_str();
+	}
+#endif
 	if (hosts)
 	{
 		struct addrinfo hints = {

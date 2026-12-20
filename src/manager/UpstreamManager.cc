@@ -16,7 +16,9 @@
   Authors: Wu Jiaxu (wujiaxu@sogou-inc.com)
 */
 
+#ifndef _WIN32
 #include <pthread.h>
+#endif
 #include <functional>
 #include "UpstreamManager.h"
 #include "WFNameService.h"

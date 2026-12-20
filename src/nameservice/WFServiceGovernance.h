@@ -21,7 +21,9 @@
 #define _WFSERVICEGOVERNANCE_H_
 
 #include <stdint.h>
+#ifndef _WIN32
 #include <pthread.h>
+#endif
 #include <unordered_map>
 #include <vector>
 #include <atomic>

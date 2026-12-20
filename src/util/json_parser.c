@@ -16,6 +16,9 @@
   Author: Xie Han (xiehan@sogou-inc.com)
 */
 
+#ifdef _WIN32
+#include "win_compat.h"
+#endif
 #include <stddef.h>
 #include <stdlib.h>
 #include <stdarg.h>

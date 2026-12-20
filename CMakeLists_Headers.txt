@@ -17,7 +17,29 @@ set(COMMON_KERNEL_HEADERS
 	src/kernel/thrdpool.h
 )
 
-if (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Android")
+if (WIN32)
+	set(INCLUDE_KERNEL_HEADERS
+		src/kernel_win/CommRequest.h
+		src/kernel_win/CommScheduler.h
+		src/kernel_win/Communicator.h
+		src/kernel_win/SleepRequest.h
+		src/kernel_win/ExecRequest.h
+		src/kernel_win/IORequest.h
+		src/kernel_win/Executor.h
+		src/kernel_win/list.h
+		src/kernel_win/mpoller.h
+		src/kernel_win/poller.h
+		src/kernel_win/msgqueue.h
+		src/kernel_win/rbtree.h
+		src/kernel_win/SubTask.h
+		src/kernel_win/thrdpool.h
+		src/kernel_win/IOService_win.h
+		src/kernel_win/pthread_sync.h
+		src/kernel_win/win_compat.h
+		src/kernel_win/win_wsa.h
+		src/kernel_win/win_include/pthread.h
+	)
+elseif (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Android")
 	set(INCLUDE_KERNEL_HEADERS
 		${COMMON_KERNEL_HEADERS}
 		src/kernel/IOService_linux.h

@@ -42,11 +42,12 @@ int main()
 
 #### 编译和运行环境
 * 项目支持``Linux``，``macOS``，``Windows``，``Android``等操作系统。
-  *  ``Windows``版以[windows](https://github.com/sogou/workflow/tree/windows)分支发布，使用``iocp``实现异步网络。用户接口与``Linux``版一致。
+  * 代码完全跨平台，所有操作系统使用同一份源码和同一个分支，用户接口完全一致。
+  * ``Windows``平台的内核实现位于``src/kernel_win``，使用``IOCP``实现异步网络，只依赖Windows原生API（不依赖``winpthreads``）。
 * 支持所有CPU平台，包括32或64位``x86``处理器，大端或小端``arm``处理器，国产``loongson``龙芯处理器实测支持。
 * 需要依赖于``OpenSSL 1.1``或以上版本，也兼容BoringSSL。
   * 不喜欢SSL的用户可以使用[nossl](https://github.com/sogou/workflow/tree/nossl)分支，代码更简洁。
-* 项目使用了``C++11``标准，需要用支持``C++11``的编译器编译。但不依赖``boost``或``asio``。
+* 项目使用了``C++11``标准，需要用支持``C++11``的编译器编译。Windows下使用MSVC时需要``C++20``（``/std:c++20``），因为头文件中使用了指定初始化。但不依赖``boost``或``asio``。
 * 项目无其它依赖。如需使用``kafka``协议，需自行安装``lz4``，``zstd``和``snappy``几个压缩库。
 
 #### 快速开始（Linux, macOS）：
@@ -57,6 +58,50 @@ make
 cd tutorial
 make
 ~~~
+#### 快速开始（Windows）：
+Windows版同时支持MinGW-w64 GCC工具链和MSVC（Visual Studio 2022或以上版本，配合CMake），要求Windows 7或以上版本。
+
+##### 使用MinGW-w64（MSYS2）
+在[MSYS2](https://www.msys2.org/)的``UCRT64``终端中执行：
+~~~sh
+pacman -S --needed git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake \
+    mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-openssl mingw-w64-ucrt-x86_64-zlib
+git clone https://github.com/sogou/workflow
+cd workflow
+cmake -S . -B build.cmake -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_PREFIX_PATH="$(cygpath -w "$MINGW_PREFIX")"
+cmake --build build.cmake
+cmake -S tutorial -B build_tutorial -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_PREFIX_PATH="$(cygpath -w "$MINGW_PREFIX")"
+cmake --build build_tutorial
+~~~
+头文件生成在``_include_win``目录，库文件在``_lib``目录。
+
+在Linux上交叉编译时，需先安装MinGW-w64交叉编译器和MinGW版OpenSSL，然后执行：
+~~~sh
+cmake -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/mingw-w64.cmake -S . -B build.mingw
+cmake --build build.mingw
+~~~
+
+##### 使用MSVC
+先用[vcpkg](https://github.com/microsoft/vcpkg)安装OpenSSL（如需编译测试，再安装GTest），然后在Visual Studio开发者命令行中执行：
+~~~bat
+vcpkg install --triplet x64-windows-static-md openssl gtest
+cmake -S . -B build_lib -DCMAKE_TOOLCHAIN_FILE=%VCPKG_ROOT%\scripts\buildsystems\vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows-static-md
+cmake --build build_lib --config Release
+cmake -S tutorial -B build_tutorial -DCMAKE_TOOLCHAIN_FILE=%VCPKG_ROOT%\scripts\buildsystems\vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows-static-md
+cmake --build build_tutorial --config Release
+~~~
+头文件生成在``_include_win``目录，静态库``workflow.lib``在``_lib``目录。MSVC下只编译静态库，不生成DLL。
+
+自行编译Windows程序时：
+* C++需使用C++20（``/std:c++20``）。公开头文件使用了指定初始化，MSVC只在C++20模式下支持。
+* 头文件路径加上``_include_win``。使用MinGW时还需加上``_include_win/workflow``，其中的``pthread.h``会把libstdc++的线程实现映射到Windows API。
+* 链接``workflow``、OpenSSL以及系统库``ws2_32 mswsock bcrypt crypt32 gdi32 user32 advapi32 iphlpapi``。
+* 使用MinGW时还需定义``_WIN32_WINNT=0x0601``，并加上``-static-libgcc -static-libstdc++``。libstdc++必须静态链接，否则共享的``libstdc++`` DLL会在同一个``std::mutex``对象上使用``winpthreads``，与Workflow的实现冲突。
+
+Windows下使用Bazel编译时，MinGW工具链参数可参考[.github/workflows/ci.yml](.github/workflows/ci.yml)中的``windows-bazel``任务。
+
 #### 使用SRPC工具（NEW!）
 SRPC工具可以生成完整的workflow工程，根据用户命令生成对应的server，client或proxy框架，以及CMake工程文件和JSON格式的配置文件。  
 并且，工具会下载最小的必要的依赖。例如在用户指定产生RPC项目时，自动下载并配置好protobuf等依赖。  

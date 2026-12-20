@@ -19,8 +19,12 @@
 #ifndef _ENDPOINTPARAMS_H_
 #define _ENDPOINTPARAMS_H_
 
+#ifndef _WIN32
 #include <sys/types.h>
 #include <sys/socket.h>
+#else
+#include "win_compat.h"
+#endif
 
 /**
  * @file   EndpointParams.h

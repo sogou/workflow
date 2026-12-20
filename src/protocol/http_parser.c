@@ -16,10 +16,17 @@
   Author: Xie Han (xiehan@sogou-inc.com)
 */
 
+#ifdef _WIN32
+#include "win_compat.h"
+#endif
 #include <stdlib.h>
 #include <string.h>
 #include "list.h"
 #include "http_parser.h"
+
+#ifdef _WIN32
+#define strndup win_strndup
+#endif
 
 #define MIN(x, y)	((x) <= (y) ? (x) : (y))
 #define MAX(x, y)	((x) >= (y) ? (x) : (y))

@@ -16,10 +16,14 @@
   Author: Liu Kai (liukaidx@sogou-inc.com)
 */
 
+#ifndef _WIN32
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <netdb.h>
+#else
+#include "win_compat.h"
+#endif
 #include <string>
 #include "dns_types.h"
 #include "DnsUtil.h"

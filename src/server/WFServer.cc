@@ -17,17 +17,26 @@
            Wu Jiaxu (wujiaxu@sogou-inc.com)
 */
 
+#ifndef _WIN32
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#else
+#include "win_compat.h"
+#endif
 #include <errno.h>
+#ifndef _WIN32
 #include <unistd.h>
+#endif
 #include <stdio.h>
 #include <atomic>
 #include <mutex>
 #include <condition_variable>
 #include <openssl/ssl.h>
+#ifdef _WIN32
+#include "win_wsa.h"
+#endif
 #include "CommScheduler.h"
 #include "EndpointParams.h"
 #include "WFConnection.h"
@@ -162,15 +171,33 @@ int WFServerBase::create_listen_fd()
 		}
 
 		this->get_addr(&bind_addr, &addrlen);
+#ifdef _WIN32
+		{
+			SOCKET s = WSASocketW(bind_addr->sa_family, type, protocol,
+								  NULL, 0, WSA_FLAG_OVERLAPPED);
+
+			this->listen_fd = (s == INVALID_SOCKET ? -1 : fd_from_sock(s));
+		}
+#else
 		this->listen_fd = socket(bind_addr->sa_family, type, protocol);
+#endif
 		if (this->listen_fd >= 0)
 		{
+#ifdef _WIN32
+			setsockopt(sock_from_fd(this->listen_fd), SOL_SOCKET,
+					   SO_REUSEADDR, (const char *)&reuse, sizeof (int));
+#else
 			setsockopt(this->listen_fd, SOL_SOCKET, SO_REUSEADDR,
-					   &reuse, sizeof (int));
+					   (const char *)&reuse, sizeof (int));
+#endif
 		}
 	}
 	else
+#ifdef _WIN32
+		this->listen_fd = dup_sock(this->listen_fd);
+#else
 		this->listen_fd = dup(this->listen_fd);
+#endif
 
 	return this->listen_fd;
 }
@@ -225,13 +252,17 @@ int WFServerBase::start(int family, const char *host, unsigned short port,
 						const char *cert_file, const char *key_file)
 {
 	struct addrinfo hints = {
-		.ai_flags		=	AI_PASSIVE,
+		.ai_flags		=	AI_PASSIVE | AI_NUMERICSERV,
 		.ai_family		=	family,
 		.ai_socktype	=	SOCK_STREAM,
 	};
 	struct addrinfo *addrinfo;
 	char port_str[PORT_STR_MAX + 1];
 	int ret;
+
+	/* Make sure the scheduler is created first; on Windows this also
+	 * initializes Winsock before getaddrinfo(). */
+	WFGlobal::get_scheduler();
 
 	snprintf(port_str, PORT_STR_MAX + 1, "%d", port);
 	ret = getaddrinfo(host, port_str, &hints, &addrinfo);
@@ -257,7 +288,11 @@ int WFServerBase::serve(int listen_fd,
 	struct sockaddr_storage ss;
 	socklen_t len = sizeof ss;
 
+#ifdef _WIN32
+	if (getsockname(sock_from_fd(listen_fd), (struct sockaddr *)&ss, &len) < 0)
+#else
 	if (getsockname(listen_fd, (struct sockaddr *)&ss, &len) < 0)
+#endif
 		return -1;
 
 	this->listen_fd = listen_fd;

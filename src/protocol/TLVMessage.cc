@@ -19,7 +19,11 @@
 #include <errno.h>
 #include <stdint.h>
 #include <string.h>
+#ifndef _WIN32
 #include <arpa/inet.h>
+#else
+#include "win_compat.h"
+#endif
 #include <string>
 #include "TLVMessage.h"
 

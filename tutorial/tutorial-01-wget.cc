@@ -1,4 +1,8 @@
+#ifndef _WIN32
 #include <netdb.h>
+#else
+#include "workflow/win_compat.h"
+#endif
 #include <signal.h>
 #include <stdlib.h>
 #include <stdio.h>

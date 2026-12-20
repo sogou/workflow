@@ -18,11 +18,19 @@
            Liu Kai (liukaidx@sogou-inc.com)
 */
 
+#ifndef _WIN32
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <unistd.h>
 #include <signal.h>
 #include <pthread.h>
+#else
+#include "win_compat.h"
+#include <wincrypt.h>
+#include <iphlpapi.h>
+#include <algorithm>
+#include <vector>
+#endif
 #include <stdio.h>
 #include <ctype.h>
 #include <string>
@@ -309,18 +317,29 @@ private:
 		fio_service_(NULL),
 		fio_flag_(false)
 	{
+#ifdef _WIN32
+		WSADATA wsa_data;
+
+		if (WSAStartup(MAKEWORD(2, 2), &wsa_data) != 0)
+			abort();
+#endif
 		const auto *settings = WFGlobal::get_global_settings();
 		if (scheduler_.init(settings->poller_threads,
 							settings->handler_threads) < 0)
 			abort();
 
+#ifndef _WIN32
 		signal(SIGPIPE, SIG_IGN);
+#endif
 	}
 
 	~__CommManager()
 	{
 		// scheduler_.deinit() will triger fio_service to stop
 		scheduler_.deinit();
+#ifdef _WIN32
+		WSACleanup();
+#endif
 		if (fio_service_)
 		{
 			fio_service_->deinit();
@@ -396,7 +415,11 @@ private:
 		int compute_threads = WFGlobal::get_global_settings()->compute_threads;
 
 		if (compute_threads < 0)
+#ifdef _WIN32
+			compute_threads = (int)GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
+#else
 			compute_threads = sysconf(_SC_NPROCESSORS_ONLN);
+#endif
 
 		if (compute_executor_.init(compute_threads) < 0)
 			abort();
@@ -605,6 +628,95 @@ static int __parse_resolv_conf(const char *path,
 	return ret;
 }
 
+#ifdef _WIN32
+static void __append_win_dns_item(std::vector<std::string>& items,
+								  const std::string& item)
+{
+	if (item.empty())
+		return;
+
+	if (std::find(items.begin(), items.end(), item) == items.end())
+		items.push_back(item);
+}
+
+static void __get_win_dns_config(std::string& url, std::string& search_list)
+{
+	const struct WFGlobalSettings *settings = WFGlobal::get_global_settings();
+	struct addrinfo hints = {
+		.ai_flags		=	AI_ADDRCONFIG | AI_NUMERICHOST | AI_NUMERICSERV,
+		.ai_family		=	settings->dns_server_params.address_family,
+		.ai_socktype	=	SOCK_STREAM,
+	};
+	ULONG flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST |
+				  GAA_FLAG_SKIP_UNICAST;
+	ULONG size = 0;
+	DWORD ret;
+	std::vector<char> buf;
+	std::vector<std::string> servers;
+	std::vector<std::string> suffixes;
+	PIP_ADAPTER_ADDRESSES addrs;
+
+	ret = GetAdaptersAddresses(AF_UNSPEC, flags, NULL, NULL, &size);
+	if (ret != ERROR_BUFFER_OVERFLOW || size == 0)
+		return;
+
+	buf.resize(size);
+	addrs = (PIP_ADAPTER_ADDRESSES)buf.data();
+	ret = GetAdaptersAddresses(AF_UNSPEC, flags, NULL, addrs, &size);
+	if (ret != NO_ERROR)
+		return;
+
+	for (PIP_ADAPTER_ADDRESSES adapter = addrs; adapter;
+		 adapter = adapter->Next)
+	{
+		if (adapter->OperStatus != IfOperStatusUp)
+			continue;
+
+		for (PIP_ADAPTER_DNS_SERVER_ADDRESS dns = adapter->FirstDnsServerAddress;
+			 dns; dns = dns->Next)
+		{
+			const struct sockaddr *sa = dns->Address.lpSockaddr;
+			char host[INET6_ADDRSTRLEN];
+
+			if (!sa || (sa->sa_family != AF_INET && sa->sa_family != AF_INET6))
+				continue;
+
+			if (getnameinfo(sa, (socklen_t)dns->Address.iSockaddrLength,
+							host, sizeof(host), NULL, 0, NI_NUMERICHOST) != 0)
+				continue;
+
+			__append_win_dns_item(servers, __dns_server_url(host, &hints));
+		}
+
+		if (adapter->DnsSuffix && adapter->DnsSuffix[0])
+		{
+			char suffix[256];
+			int len = WideCharToMultiByte(CP_UTF8, 0, adapter->DnsSuffix, -1,
+										  suffix, sizeof(suffix), NULL, NULL);
+
+			if (len > 0)
+				__append_win_dns_item(suffixes, suffix);
+		}
+	}
+
+	for (size_t i = 0; i < servers.size(); i++)
+	{
+		if (!url.empty())
+			url.push_back(',');
+
+		url.append(servers[i]);
+	}
+
+	for (size_t i = 0; i < suffixes.size(); i++)
+	{
+		if (!search_list.empty())
+			search_list.push_back(',');
+
+		search_list.append(suffixes[i]);
+	}
+}
+#endif
+
 class __DnsClientManager
 {
 public:
@@ -634,6 +746,10 @@ private:
 			std::string search;
 
 			__parse_resolv_conf(path, url, search, &ndots, &attempts, &rotate);
+#ifdef _WIN32
+			if (url.size() == 0)
+				__get_win_dns_config(url, search);
+#endif
 			if (url.size() == 0)
 				url = "8.8.8.8";
 

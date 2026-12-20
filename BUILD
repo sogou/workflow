@@ -6,8 +6,29 @@ config_setting(
 	visibility = ['//visibility:public'],
 )
 
+config_setting(
+	name = 'windows',
+	constraint_values = [
+		"@platforms//os:windows",
+	],
+	visibility = ['//visibility:public'],
+)
+
+platform(
+	name = 'windows_mingw',
+	constraint_values = [
+		"@bazel_tools//tools/cpp:mingw",
+		"@platforms//cpu:x86_64",
+		"@platforms//os:windows",
+	],
+	visibility = ['//visibility:public'],
+)
+
+# On Windows the headers are exposed with a virtual "workflow/" prefix from
+# the real source directories instead of the src/include/workflow symlinks
+# (the kernel symlinks point to src/kernel, not src/kernel_win).
 cc_library(
-	name = 'workflow_hdrs',
+	name = 'workflow_hdrs_unix',
 	hdrs = glob(['src/include/workflow/*']),
 	includes = ['src/include'],
 	visibility = ["//visibility:public"],
@@ -17,22 +38,139 @@ cc_library(
 		'-lcrypto',
 	],
 )
+
+cc_library(
+	name = 'workflow_hdrs_protocol_win',
+	hdrs = glob(['src/protocol/*.h']) + glob(['src/protocol/*.inl']),
+	strip_include_prefix = 'src/protocol',
+	include_prefix = 'workflow',
+)
+
+cc_library(
+	name = 'workflow_hdrs_util_win',
+	hdrs = glob(['src/util/*.h']),
+	strip_include_prefix = 'src/util',
+	include_prefix = 'workflow',
+)
+
+cc_library(
+	name = 'workflow_hdrs_manager_win',
+	hdrs = glob(['src/manager/*.h']) + glob(['src/manager/*.inl']),
+	strip_include_prefix = 'src/manager',
+	include_prefix = 'workflow',
+)
+
+cc_library(
+	name = 'workflow_hdrs_factory_win',
+	hdrs = glob(['src/factory/*.h']) + glob(['src/factory/*.inl']),
+	strip_include_prefix = 'src/factory',
+	include_prefix = 'workflow',
+)
+
+cc_library(
+	name = 'workflow_hdrs_nameservice_win',
+	hdrs = glob(['src/nameservice/*.h']),
+	strip_include_prefix = 'src/nameservice',
+	include_prefix = 'workflow',
+)
+
+cc_library(
+	name = 'workflow_hdrs_server_win',
+	hdrs = glob(['src/server/*.h']),
+	strip_include_prefix = 'src/server',
+	include_prefix = 'workflow',
+)
+
+cc_library(
+	name = 'workflow_hdrs_client_win',
+	hdrs = glob(['src/client/*.h']),
+	strip_include_prefix = 'src/client',
+	include_prefix = 'workflow',
+)
+
+cc_library(
+	name = 'workflow_hdrs_kernel_win',
+	hdrs = glob(['src/kernel_win/*.h']) + [
+		'src/kernel_win/win_include/pthread.h',
+	],
+	includes = [
+		'src/kernel_win',
+		'src/kernel_win/win_include',
+	],
+	strip_include_prefix = 'src/kernel_win',
+	include_prefix = 'workflow',
+)
+
+cc_library(
+	name = 'workflow_hdrs_win',
+	deps = [
+		':workflow_hdrs_protocol_win',
+		':workflow_hdrs_util_win',
+		':workflow_hdrs_manager_win',
+		':workflow_hdrs_factory_win',
+		':workflow_hdrs_nameservice_win',
+		':workflow_hdrs_server_win',
+		':workflow_hdrs_client_win',
+		':workflow_hdrs_kernel_win',
+	],
+	visibility = ["//visibility:public"],
+	linkopts = [
+		'-lws2_32',
+		'-lmswsock',
+		'-lbcrypt',
+		'-lcrypt32',
+		'-lgdi32',
+		'-luser32',
+		'-ladvapi32',
+		'-liphlpapi',
+		'-lssl',
+		'-lcrypto',
+	],
+)
+
+alias(
+	name = 'workflow_hdrs',
+	actual = select({
+		':windows': ':workflow_hdrs_win',
+		'//conditions:default': ':workflow_hdrs_unix',
+	}),
+	visibility = ["//visibility:public"],
+)
 cc_library(
 	name = 'common_c',
-	srcs = [
-		'src/kernel/mpoller.c',
-		'src/kernel/msgqueue.c',
-		'src/kernel/poller.c',
-		'src/kernel/rbtree.c',
-		'src/kernel/thrdpool.c',
-		'src/util/crc32c.c',
-		'src/util/json_parser.c',
-	],
+	srcs = select({
+		':windows': [
+			'src/kernel_win/mpoller.c',
+			'src/kernel_win/msgqueue.c',
+			'src/kernel_win/poller.c',
+			'src/kernel_win/rbtree.c',
+			'src/kernel_win/thrdpool.c',
+			'src/kernel_win/pthread_sync.c',
+			'src/util/crc32c.c',
+			'src/util/json_parser.c',
+		],
+		'//conditions:default': [
+			'src/kernel/mpoller.c',
+			'src/kernel/msgqueue.c',
+			'src/kernel/poller.c',
+			'src/kernel/rbtree.c',
+			'src/kernel/thrdpool.c',
+			'src/util/crc32c.c',
+			'src/util/json_parser.c',
+		],
+	}),
 	hdrs = glob(['src/*/*.h']) + glob(['src/*/*.inl']),
-	includes = [
-		'src/kernel',
-		'src/util',
-	],
+	includes = select({
+		':windows': [
+			'src/kernel_win',
+			'src/kernel_win/win_include',
+			'src/util',
+		],
+		'//conditions:default': [
+			'src/kernel',
+			'src/util',
+		],
+	}),
 	copts = ['-std=gnu90'],
 	visibility = ["//visibility:public"],
 )
@@ -59,16 +197,29 @@ cc_library(
 		'src/protocol/PackageWrapper.cc',
 		'src/protocol/dns_parser.c',
 		'src/server/WFServer.cc',
-		'src/kernel/CommRequest.cc',
-		'src/kernel/CommScheduler.cc',
-		'src/kernel/Communicator.cc',
-		'src/kernel/Executor.cc',
-		'src/kernel/SubTask.cc',
 	] + select({
+		':windows': [
+			'src/kernel_win/CommRequest.cc',
+			'src/kernel_win/CommScheduler.cc',
+			'src/kernel_win/Communicator.cc',
+			'src/kernel_win/Executor.cc',
+			'src/kernel_win/SubTask.cc',
+			'src/kernel_win/IOService_win.cc',
+		],
 		':linux': [
+			'src/kernel/CommRequest.cc',
+			'src/kernel/CommScheduler.cc',
+			'src/kernel/Communicator.cc',
+			'src/kernel/Executor.cc',
+			'src/kernel/SubTask.cc',
 			'src/kernel/IOService_linux.cc',
 		],
 		'//conditions:default': [
+			'src/kernel/CommRequest.cc',
+			'src/kernel/CommScheduler.cc',
+			'src/kernel/Communicator.cc',
+			'src/kernel/Executor.cc',
+			'src/kernel/SubTask.cc',
 			'src/kernel/IOService_thread.cc',
 		],
 	}) + glob(['src/util/*.cc']),
@@ -77,13 +228,20 @@ cc_library(
 		'src/algorithm',
 		'src/client',
 		'src/factory',
-		'src/kernel',
 		'src/manager',
 		'src/nameservice',
 		'src/protocol',
 		'src/server',
 		'src/util',
-	],
+	] + select({
+		':windows': [
+			'src/kernel_win',
+			'src/kernel_win/win_include',
+		],
+		'//conditions:default': [
+			'src/kernel',
+		],
+	}),
 	deps = ['workflow_hdrs', 'common_c'],
 	visibility = ["//visibility:public"],
 )

@@ -47,10 +47,11 @@ int main()
 #### Compiling and Running Environment
 
 * This project supports `Linux`, `macOS`, `Windows`, `Android` and other operating systems.
-  * `Windows` version is currently released as an independent [branch](https://github.com/sogou/workflow/tree/windows), using `iocp` to implement asynchronous networking. All user interfaces are consistent with the `Linux` version.
+  * The code is fully cross-platform. All operating systems are built from the same source tree and branch, with identical user interfaces.
+  * On `Windows`, the kernel is implemented in `src/kernel_win` using `IOCP` for asynchronous networking and only the native Windows API (no `winpthreads` dependency).
 * Supports all CPU platforms, including 32 or 64-bit `x86` processors, big-endian or little-endian `arm` processors, `loongson` processors.
 * Master branch requires `OpenSSL 1.1` or above, and BoringSSL is fully compatible. If you don't like SSL, you may checkout the [nossl](https://github.com/sogou/workflow/tree/nossl) branch.
-* Uses the `C++11` standard and therefore, it should be compiled with a compiler which supports `C++11`. Does not rely on `boost` or `asio`.
+* Uses the `C++11` standard and therefore, it should be compiled with a compiler which supports `C++11`. On Windows, MSVC requires `C++20` (`/std:c++20`) because the headers use designated initializers. Does not rely on `boost` or `asio`.
 * No other dependencies. However, if you need `Kafka` protocol, some compression libraries should be installed, including `lz4`, `zstd` and `snappy`.
 
 ### Get Started (Linux, macOS):
@@ -61,6 +62,50 @@ make
 cd tutorial
 make
 ~~~~
+
+### Get Started (Windows):
+Windows builds support both the MinGW-w64 GCC toolchain and MSVC (Visual Studio 2022 or newer, with CMake). Windows 7 or later is required.
+
+#### With MinGW-w64 (MSYS2)
+In the [MSYS2](https://www.msys2.org/) `UCRT64` shell:
+~~~sh
+pacman -S --needed git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake \
+    mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-openssl mingw-w64-ucrt-x86_64-zlib
+git clone https://github.com/sogou/workflow
+cd workflow
+cmake -S . -B build.cmake -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_PREFIX_PATH="$(cygpath -w "$MINGW_PREFIX")"
+cmake --build build.cmake
+cmake -S tutorial -B build_tutorial -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_PREFIX_PATH="$(cygpath -w "$MINGW_PREFIX")"
+cmake --build build_tutorial
+~~~
+Headers are generated in `_include_win` and libraries in `_lib`.
+
+To cross-compile from Linux, install a MinGW-w64 cross compiler and a MinGW build of OpenSSL, then:
+~~~sh
+cmake -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/mingw-w64.cmake -S . -B build.mingw
+cmake --build build.mingw
+~~~
+
+#### With MSVC
+Install OpenSSL (and GTest if you want to build the tests) with [vcpkg](https://github.com/microsoft/vcpkg), then from a developer command prompt:
+~~~bat
+vcpkg install --triplet x64-windows-static-md openssl gtest
+cmake -S . -B build_lib -DCMAKE_TOOLCHAIN_FILE=%VCPKG_ROOT%\scripts\buildsystems\vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows-static-md
+cmake --build build_lib --config Release
+cmake -S tutorial -B build_tutorial -DCMAKE_TOOLCHAIN_FILE=%VCPKG_ROOT%\scripts\buildsystems\vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows-static-md
+cmake --build build_tutorial --config Release
+~~~
+The headers are generated in `_include_win` and the static library `workflow.lib` is in `_lib`. MSVC builds only the static library, not a DLL.
+
+When building your own Windows application:
+* Compile C++ with C++20 (`/std:c++20`). The public headers use designated initializers, which MSVC only supports in C++20 mode.
+* Add `_include_win` to the include path. For MinGW, also add `_include_win/workflow`, which provides a `pthread.h` that maps libstdc++'s threading to the Windows API.
+* Link `workflow`, OpenSSL, and the system libraries `ws2_32 mswsock bcrypt crypt32 gdi32 user32 advapi32 iphlpapi`.
+* For MinGW, also define `_WIN32_WINNT=0x0601` and link with `-static-libgcc -static-libstdc++`. libstdc++ must be linked statically; otherwise the shared `libstdc++` DLL would use `winpthreads` on the same `std::mutex` objects as Workflow.
+
+For Bazel on Windows, see the MinGW toolchain options used by the `windows-bazel` job in [.github/workflows/ci.yml](.github/workflows/ci.yml).
 
 #### With SRPC Tool (NEW!)：
 https://github.com/sogou/srpc/blob/master/tools/README.md

@@ -16,6 +16,9 @@
   Author: Xie Han (xiehan@sogou-inc.com)
 */
 
+#ifdef _WIN32
+#include "win_compat.h"
+#endif
 #include <stdlib.h>
 #include <string.h>
 #include "mysql_stream.h"

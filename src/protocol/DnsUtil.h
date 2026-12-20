@@ -19,7 +19,11 @@
 #ifndef _DNSUTIL_H_
 #define _DNSUTIL_H_
 
+#ifndef _WIN32
 #include <netdb.h>
+#else
+#include "win_compat.h"
+#endif
 #include "DnsMessage.h"
 
 /**

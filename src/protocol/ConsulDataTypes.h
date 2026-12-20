@@ -25,6 +25,10 @@
 #include <vector>
 #include <string>
 
+#ifdef _WIN32
+# undef near
+#endif
+
 namespace protocol
 {
 

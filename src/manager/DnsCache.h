@@ -19,7 +19,11 @@
 #ifndef _DNSCACHE_H_
 #define _DNSCACHE_H_
 
+#ifndef _WIN32
 #include <netdb.h>
+#else
+#include "win_compat.h"
+#endif
 #include <stdint.h>
 #include <string>
 #include <mutex>

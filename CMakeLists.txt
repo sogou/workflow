@@ -13,8 +13,20 @@ if (CYGWIN)
 	message(FATAL_ERROR "Sorry, DO NOT support Cygwin")
 endif ()
 
-if (MINGW)
-	message(FATAL_ERROR "Sorry, DO NOT support MinGW")
+if (WIN32)
+	# Windows port: kernel_win (WinAPI + IOCP) replaces src/kernel.
+	# _include_win/workflow is generated with the Windows kernel headers.
+	set(INC_DIR ${PROJECT_SOURCE_DIR}/_include_win CACHE PATH "workflow inc")
+	set(WF_KERNEL_HEADER_DIR ${PROJECT_SOURCE_DIR}/src/kernel_win)
+	set(PRIVATE_HEADER_DIRS ${WF_KERNEL_HEADER_DIR} ${WF_KERNEL_HEADER_DIR}/win_include)
+	add_definitions(-D_WIN32_WINNT=0x0601)
+	if (MINGW)
+		# The Windows port uses its own WinAPI pthread layer; libstdc++ must be
+		# linked statically so it does not call into the shared libstdc++'s
+		# winpthreads implementation on the same std::sync objects.
+		set(CMAKE_EXE_LINKER_FLAGS    "${CMAKE_EXE_LINKER_FLAGS} -static-libgcc -static-libstdc++")
+		set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -static-libgcc -static-libstdc++")
+	endif ()
 endif ()
 
 include(GNUInstallDirs)
@@ -62,8 +74,22 @@ message("CMAKE_CXX_FLAGS_RELEASE is ${CMAKE_CXX_FLAGS_RELEASE}")
 message("CMAKE_CXX_FLAGS_RELWITHDEBINFO is ${CMAKE_CXX_FLAGS_RELWITHDEBINFO}")
 message("CMAKE_CXX_FLAGS_MINSIZEREL is ${CMAKE_CXX_FLAGS_MINSIZEREL}")
 
-set(CMAKE_C_FLAGS   "${CMAKE_C_FLAGS}   -Wall -fPIC -pipe -std=gnu90")
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -fPIC -pipe -std=c++11 -fno-exceptions -Wno-invalid-offsetof")
+if (MSVC)
+	# C++20 is required for designated initializers.
+	add_definitions(-DWIN32_LEAN_AND_MEAN -DNOMINMAX
+					-D_CRT_SECURE_NO_WARNINGS -D_CRT_NONSTDC_NO_DEPRECATE
+					-D_CRT_DECLARE_NONSTDC_NAMES=1
+					-D_WINSOCK_DEPRECATED_NO_WARNINGS)
+	set(CMAKE_C_FLAGS   "${CMAKE_C_FLAGS}   /std:c11 /utf-8 /MP")
+	set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /std:c++20 /utf-8 /MP /Zc:__cplusplus")
+	# Keep libraries in LIB_DIR rather than LIB_DIR/<config> with
+	# multi-config generators such as Visual Studio.
+	set(CMAKE_LIBRARY_OUTPUT_DIRECTORY $<1:${LIB_DIR}>)
+	set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY $<1:${LIB_DIR}>)
+else ()
+	set(CMAKE_C_FLAGS   "${CMAKE_C_FLAGS}   -Wall -fPIC -pipe -std=gnu90")
+	set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -fPIC -pipe -std=c++11 -fno-exceptions -Wno-invalid-offsetof")
+endif ()
 if (APPLE)
 	set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-deprecated-declarations")
 endif()

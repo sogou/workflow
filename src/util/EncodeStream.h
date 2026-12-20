@@ -20,7 +20,11 @@
 #ifndef _ENCODESTREAM_H_
 #define _ENCODESTREAM_H_
 
+#ifndef _WIN32
 #include <sys/uio.h>
+#else
+#include "win_compat.h"
+#endif
 #include <stdint.h>
 #include <string.h>
 #include <string>

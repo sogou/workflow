@@ -16,6 +16,9 @@
   Authors: Li Yingxin (liyingxin@sogou-inc.com)
 */
 
+#ifdef _WIN32
+#include "win_compat.h"
+#endif
 #include <stdlib.h>
 #include "mysql_types.h"
 #include "mysql_byteorder.h"

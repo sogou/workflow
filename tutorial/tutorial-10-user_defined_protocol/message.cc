@@ -2,7 +2,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#ifndef _WIN32
 #include <arpa/inet.h>
+#else
+#include "workflow/win_compat.h"
+#endif
 #include <utility>
 #include "message.h"
 

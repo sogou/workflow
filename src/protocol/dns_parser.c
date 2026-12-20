@@ -16,8 +16,12 @@
   Author: Liu Kai (liukaidx@sogou-inc.com)
 */
 
+#ifndef _WIN32
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#else
+#include "win_compat.h"
+#endif
 #include <string.h>
 #include <stdlib.h>
 #include <stdint.h>

@@ -17,16 +17,42 @@ endif()
 
 find_package(workflow REQUIRED CONFIG HINTS ..)
 include_directories(${OPENSSL_INCLUDE_DIR} ${WORKFLOW_INCLUDE_DIR})
+if (WIN32)
+	# the Windows port keeps win_compat.h / pthread.h (stub) next to the
+	# other workflow headers
+	include_directories(${WORKFLOW_INCLUDE_DIR}/workflow)
+endif ()
 link_directories(${WORKFLOW_LIB_DIR})
 
-find_library(WORKFLOW_LIB NAMES libworkflow.a workflow HINTS ${WORKFLOW_LIB_DIR})
+if (WIN32)
+	# link the static library; prefer it over the import library
+	find_library(WORKFLOW_LIB NAMES workflow PATHS ${WORKFLOW_LIB_DIR} NO_DEFAULT_PATH)
+	if (EXISTS ${WORKFLOW_LIB_DIR}/libworkflow.a)
+		set(WORKFLOW_LIB ${WORKFLOW_LIB_DIR}/libworkflow.a)
+	endif ()
+else ()
+	find_library(WORKFLOW_LIB NAMES workflow libworkflow HINTS ${WORKFLOW_LIB_DIR})
+endif ()
 
 if (KAFKA STREQUAL "y")
 	find_library(WFKAFKA_LIB NAMES libwfkafka.a wfkafka HINTS ${WORKFLOW_LIB_DIR})
 endif ()
 
-set(CMAKE_C_FLAGS   "${CMAKE_C_FLAGS}   -Wall -fPIC -pipe -std=gnu90")
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -fPIC -pipe -std=c++11 -fno-exceptions")
+if (MSVC)
+	add_definitions(-D_WIN32_WINNT=0x0601 -DWIN32_LEAN_AND_MEAN -DNOMINMAX
+					-D_CRT_SECURE_NO_WARNINGS -D_CRT_NONSTDC_NO_DEPRECATE
+					-D_WINSOCK_DEPRECATED_NO_WARNINGS)
+	# The workflow headers use designated initializers (C++20 for MSVC).
+	set(CMAKE_C_FLAGS   "${CMAKE_C_FLAGS}   /utf-8")
+	set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /std:c++20 /utf-8 /Zc:__cplusplus")
+elseif (WIN32)
+	set(CMAKE_C_FLAGS   "${CMAKE_C_FLAGS}   -Wall -pipe -std=gnu90 -D_WIN32_WINNT=0x0601")
+	set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -pipe -std=c++11 -fno-exceptions -D_WIN32_WINNT=0x0601")
+	set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -static-libgcc -static-libstdc++")
+else ()
+	set(CMAKE_C_FLAGS   "${CMAKE_C_FLAGS}   -Wall -fPIC -pipe -std=gnu90")
+	set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -fPIC -pipe -std=c++11 -fno-exceptions")
+endif ()
 if (APPLE)
 	set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-deprecated-declarations")
 endif()
@@ -46,7 +72,12 @@ set(TUTORIAL_LIST
 	tutorial-19-dns_server
 )
 
-if (APPLE)
+if (MSVC)
+	set(LIB ${WORKFLOW_LIB} OpenSSL::SSL OpenSSL::Crypto ws2_32 mswsock bcrypt crypt32 gdi32 user32 advapi32 iphlpapi)
+elseif (WIN32)
+	# the static MinGW OpenSSL is built with zlib support
+	set(LIB ${WORKFLOW_LIB} OpenSSL::SSL OpenSSL::Crypto z ws2_32 mswsock bcrypt crypt32 gdi32 user32 advapi32 iphlpapi)
+elseif (APPLE)
 	set(LIB ${WORKFLOW_LIB} pthread OpenSSL::SSL OpenSSL::Crypto)
 elseif (ANDROID)
 	set(LIB ${WORKFLOW_LIB} ssl crypto c)
@@ -128,17 +159,19 @@ endif ()
 set(DIR10 tutorial-10-user_defined_protocol)
 add_executable(server ${DIR10}/server.cc ${DIR10}/message.cc)
 add_executable(client ${DIR10}/client.cc ${DIR10}/message.cc)
-add_executable(server-uds ${DIR10}/server-uds.cc ${DIR10}/message.cc)
-add_executable(client-uds ${DIR10}/client-uds.cc ${DIR10}/message.cc)
 target_link_libraries(server ${LIB})
 target_link_libraries(client ${LIB})
-target_link_libraries(server-uds ${LIB})
-target_link_libraries(client-uds ${LIB})
-
 set_target_properties(server PROPERTIES
 	RUNTIME_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/${DIR10})
 set_target_properties(client PROPERTIES
 	RUNTIME_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/${DIR10})
+
+# Unix domain sockets (uds) and graceful restart (fork/signals) are Unix only
+if (NOT WIN32)
+add_executable(server-uds ${DIR10}/server-uds.cc ${DIR10}/message.cc)
+add_executable(client-uds ${DIR10}/client-uds.cc ${DIR10}/message.cc)
+target_link_libraries(server-uds ${LIB})
+target_link_libraries(client-uds ${LIB})
 set_target_properties(server-uds PROPERTIES
 	RUNTIME_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/${DIR10})
 set_target_properties(client-uds PROPERTIES
@@ -153,3 +186,4 @@ set_target_properties(bootstrap PROPERTIES
 	RUNTIME_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/${DIR16})
 set_target_properties(bootstrap_server PROPERTIES OUTPUT_NAME "server"
 	RUNTIME_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/${DIR16})
+endif ()

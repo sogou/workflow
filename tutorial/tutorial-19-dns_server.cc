@@ -1,5 +1,9 @@
+#ifndef _WIN32
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#else
+#include "workflow/win_compat.h"
+#endif
 #include <string>
 #include <stdio.h>
 #include <signal.h>

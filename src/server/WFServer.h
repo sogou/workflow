@@ -20,8 +20,12 @@
 #ifndef _WFSERVER_H_
 #define _WFSERVER_H_
 
+#ifndef _WIN32
 #include <sys/types.h>
 #include <sys/socket.h>
+#else
+#include "win_compat.h"
+#endif
 #include <errno.h>
 #include <functional>
 #include <atomic>
@@ -153,7 +157,11 @@ public:
 	int get_listen_addr(struct sockaddr *addr, socklen_t *addrlen) const
 	{
 		if (this->listen_fd >= 0)
+#ifdef _WIN32
+			return getsockname(sock_from_fd(this->listen_fd), addr, addrlen);
+#else
 			return getsockname(this->listen_fd, addr, addrlen);
+#endif
 
 		errno = ENOTCONN;
 		return -1;

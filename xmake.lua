@@ -24,7 +24,12 @@ set_exceptions("no-cxx")
 
 add_requires("openssl")
 add_packages("openssl")
-add_syslinks("pthread")
+if not is_plat("windows") then
+    add_syslinks("pthread")
+else
+    add_syslinks("ws2_32", "mswsock", "bcrypt", "crypt32", "gdi32", "user32", "advapi32", "iphlpapi")
+    add_defines("_WIN32_WINNT=0x0601")
+end
 
 if has_config("kafka") then
     add_requires("snappy", "lz4", "zstd", "zlib")
@@ -35,8 +40,14 @@ add_includedirs(path.join(get_config("workflow_inc"), "workflow"))
 
 set_config("buildir", "build.xmake")
 
-add_cflags("-fPIC", "-pipe")
-add_cxxflags("-fPIC", "-pipe", "-Wno-invalid-offsetof")
+if is_plat("windows") then
+    add_includedirs("src/kernel_win", "src/kernel_win/win_include")
+    add_cxflags("-Wno-invalid-offsetof", {force = true})
+    add_ldflags("-static-libgcc", "-static-libstdc++")
+else
+    add_cflags("-fPIC", "-pipe")
+    add_cxxflags("-fPIC", "-pipe", "-Wno-invalid-offsetof")
+end
 if (is_plat("macosx")) then
     add_cxxflags("-Wno-deprecated-declarations")
 end

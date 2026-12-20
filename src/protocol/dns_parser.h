@@ -19,7 +19,11 @@
 #ifndef _DNS_PARSER_H_
 #define _DNS_PARSER_H_
 
+#ifndef _WIN32
 #include <sys/types.h>
+#else
+#include "win_compat.h"
+#endif
 #include <stdint.h>
 #include "list.h"
 

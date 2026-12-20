@@ -16,8 +16,12 @@
   Authors: Wang Zhulei (wangzhulei@sogou-inc.com)
 */
 
+#ifndef _WIN32
 #include <sys/uio.h>
 #include <arpa/inet.h>
+#else
+#include "win_compat.h"
+#endif
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>

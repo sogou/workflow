@@ -20,8 +20,12 @@
 #ifndef _WFTASKFACTORY_H_
 #define _WFTASKFACTORY_H_
 
+#ifndef _WIN32
 #include <sys/types.h>
 #include <sys/uio.h>
+#else
+#include "win_compat.h"
+#endif
 #include <time.h>
 #include <utility>
 #include <functional>

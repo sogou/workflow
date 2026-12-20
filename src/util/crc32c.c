@@ -16,6 +16,9 @@
   OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 */
 
+#ifdef _WIN32
+#include "win_compat.h"
+#endif
 #include "crc32c.h"
 
 /*

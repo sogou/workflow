@@ -19,7 +19,9 @@
 #ifndef _WFNAMESERVICE_H_
 #define _WFNAMESERVICE_H_
 
+#ifndef _WIN32
 #include <pthread.h>
+#endif
 #include <functional>
 #include <utility>
 #include "rbtree.h"

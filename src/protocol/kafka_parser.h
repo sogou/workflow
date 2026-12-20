@@ -19,7 +19,11 @@
 #ifndef _KAFKA_PARSER_H_
 #define _KAFKA_PARSER_H_
 
+#ifndef _WIN32
 #include <sys/uio.h>
+#else
+#include "win_compat.h"
+#endif
 #include <stddef.h>
 #include <stdint.h>
 #include "list.h"

@@ -16,6 +16,9 @@
   Authors: Li Yingxin (liyingxin@sogou-inc.com)
 */
 
+#ifdef _WIN32
+#include "win_compat.h"
+#endif
 #include "mysql_byteorder.h"
 
 int decode_length_safe(unsigned long long *res, const unsigned char **pos,

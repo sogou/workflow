@@ -315,7 +315,7 @@ public:
 private:
 	__CommManager():
 		fio_service_(NULL),
-		fio_flag_(false)
+		fio_flag_(0)
 	{
 #ifdef _WIN32
 		WSADATA wsa_data;
@@ -350,7 +350,7 @@ private:
 private:
 	CommScheduler scheduler_;
 	__FileIOService *fio_service_;
-	volatile bool fio_flag_;
+	std::atomic<int> fio_flag_;
 	std::mutex fio_mutex_;
 
 private:
@@ -384,7 +384,7 @@ inline IOService *__CommManager::get_io_service()
 			if (fio_service_->bind() < 0)
 				abort();
 
-			fio_flag_ = true;
+			fio_flag_ = 1;
 		}
 
 		fio_mutex_.unlock();

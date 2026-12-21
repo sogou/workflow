@@ -47,7 +47,7 @@ int main()
 #### Compiling and Running Environment
 
 * This project supports `Linux`, `macOS`, `Windows`, `Android` and other operating systems.
-  * `Windows` version is currently released as an independent [branch](https://github.com/sogou/workflow/tree/windows), using `iocp` to implement asynchronous networking. All user interfaces are consistent with the `Linux` version.
+  * The `master` branch is `Unix` only. And `Windows` compatible version is on the `main` [branch](https://github.com/sogou/workflow/tree/main).
 * Supports all CPU platforms, including 32 or 64-bit `x86` processors, big-endian or little-endian `arm` processors, `loongson` processors.
 * Master branch requires `OpenSSL 1.1` or above, and BoringSSL is fully compatible. If you don't like SSL, you may checkout the [nossl](https://github.com/sogou/workflow/tree/nossl) branch.
 * Uses the `C++11` standard and therefore, it should be compiled with a compiler which supports `C++11`. Does not rely on `boost` or `asio`.

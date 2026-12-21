@@ -87,7 +87,7 @@ enum
 	HttpStatusRequestedRangeNotSatisfiable = 416, // RFC 7233, 4.4
 	HttpStatusExpectationFailed            = 417, // RFC 7231, 6.5.14
 	HttpStatusTeapot                       = 418, // RFC 7168, 2.3.3
-	HttpStatusEnhanceYourCaim              = 420, // Twitter Search
+	HttpStatusEnhanceYourCalm              = 420, // Twitter Search
 	HttpStatusMisdirectedRequest           = 421, // RFC 7540, 9.1.2
 	HttpStatusUnprocessableEntity          = 422, // RFC 4918, 11.2
 	HttpStatusLocked                       = 423, // RFC 4918, 11.3

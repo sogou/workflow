@@ -1,6 +1,8 @@
 #ifndef _LINUX_LIST_H
 #define _LINUX_LIST_H
 
+#include <stddef.h>
+
 /*
  * Circular doubly linked list implementation.
  *
@@ -181,7 +183,7 @@ static inline void list_splice_init(struct list_head *list,
  * @member:	the name of the list_struct within the struct.
  */
 #define list_entry(ptr, type, member) \
-	((type *)((char *)(ptr)-(unsigned long)(&((type *)0)->member)))
+	((type *)((char *)(ptr) - offsetof(type, member)))
 
 /**
  * list_for_each - iterate over a list
@@ -314,7 +316,7 @@ static inline void slist_splice_init(struct slist_head *list,
 }
 
 #define slist_entry(ptr, type, member) \
-	((type *)((char *)(ptr)-(unsigned long)(&((type *)0)->member)))
+	((type *)((char *)(ptr) - offsetof(type, member)))
 
 #define slist_for_each(pos, head) \
 	for (pos = (head)->first.next; pos; pos = pos->next)

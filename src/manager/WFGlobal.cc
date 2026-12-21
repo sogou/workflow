@@ -331,7 +331,7 @@ private:
 private:
 	CommScheduler scheduler_;
 	__FileIOService *fio_service_;
-	std::atomic<bool> fio_flag_;
+	std::atomic<int> fio_flag_;
 	std::mutex fio_mutex_;
 
 private:
@@ -342,10 +342,10 @@ bool __CommManager::created_ = false;
 
 inline IOService *__CommManager::get_io_service()
 {
-	if (!fio_flag_.load(std::memory_order_acquire))
+	if (!fio_flag_)
 	{
 		fio_mutex_.lock();
-		if (!fio_flag_.load(std::memory_order_relaxed))
+		if (!fio_flag_)
 		{
 			int maxevents = WFGlobal::get_global_settings()->fio_max_events;
 			int n = 65536;
@@ -365,7 +365,7 @@ inline IOService *__CommManager::get_io_service()
 			if (fio_service_->bind() < 0)
 				abort();
 
-			fio_flag_.store(true, std::memory_order_release);
+			fio_flag_ = 1;
 		}
 
 		fio_mutex_.unlock();

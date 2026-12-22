@@ -310,13 +310,21 @@ static int __parse_start_line(const char *ptr, size_t len,
 				p3++;
 
 			if (p3 == ptr + len)
-				return -2;
+			{
+				if (!parser->is_resp)
+					return -2;
 
-			l2 = p3++ - p2;
-			while (*p3 == ' ')
-				p3++;
+				l2 = p3 - p2;
+				l3 = 0;
+			}
+			else
+			{
+				l2 = p3++ - p2;
+				while (*p3 == ' ')
+					p3++;
 
-			l3 = ptr + len - p3;
+				l3 = ptr + len - p3;
+			}
 			if (parser->is_resp)
 				ret = __match_status_line(p1, l1, p2, l2, p3, l3, parser);
 			else

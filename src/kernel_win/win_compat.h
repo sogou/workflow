@@ -132,16 +132,28 @@ static inline ssize_t getline(char **lineptr, size_t *n, FILE *stream)
 }
 
 
+static inline long long monotonic_ns(void)
+{
+	LARGE_INTEGER freq;
+	LARGE_INTEGER cnt;
+
+	QueryPerformanceFrequency(&freq);
+	QueryPerformanceCounter(&cnt);
+	return cnt.QuadPart / freq.QuadPart * 1000000000LL +
+		   cnt.QuadPart % freq.QuadPart * 1000000000LL / freq.QuadPart;
+}
+
 static inline long long monotonic_ms(void)
 {
-	return (long long)GetTickCount64();
+	return monotonic_ns() / 1000000;
 }
 
 static inline void monotonic_timespec(struct timespec *ts)
 {
-	long long ms = monotonic_ms();
-	ts->tv_sec = (time_t)(ms / 1000);
-	ts->tv_nsec = (long)(ms % 1000) * 1000000L;
+	long long ns = monotonic_ns();
+
+	ts->tv_sec = (time_t)(ns / 1000000000);
+	ts->tv_nsec = (long)(ns % 1000000000);
 }
 
 #endif

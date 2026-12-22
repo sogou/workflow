@@ -30,29 +30,36 @@ struct __mpoller
 	poller_t *poller[1];
 };
 
+/* SOCKET handles are multiples of 4, so the low two bits are dropped to
+ * spread sockets over all poller threads. */
+static inline int __mpoller_index(int fd, const mpoller_t *mpoller)
+{
+	return (int)(((unsigned int)fd >> 2) % mpoller->nthreads);
+}
+
 static inline int mpoller_add(const struct poller_data *data, int timeout,
 							  mpoller_t *mpoller)
 {
-	int index = (unsigned int)data->fd % mpoller->nthreads;
+	int index = __mpoller_index(data->fd, mpoller);
 	return poller_add(data, timeout, mpoller->poller[index]);
 }
 
 static inline int mpoller_del(int fd, mpoller_t *mpoller)
 {
-	int index = (unsigned int)fd % mpoller->nthreads;
+	int index = __mpoller_index(fd, mpoller);
 	return poller_del(fd, mpoller->poller[index]);
 }
 
 static inline int mpoller_mod(const struct poller_data *data, int timeout,
 							  mpoller_t *mpoller)
 {
-	int index = (unsigned int)data->fd % mpoller->nthreads;
+	int index = __mpoller_index(data->fd, mpoller);
 	return poller_mod(data, timeout, mpoller->poller[index]);
 }
 
 static inline int mpoller_set_timeout(int fd, int timeout, mpoller_t *mpoller)
 {
-	int index = (unsigned int)fd % mpoller->nthreads;
+	int index = __mpoller_index(fd, mpoller);
 	return poller_set_timeout(fd, timeout, mpoller->poller[index]);
 }
 
@@ -72,13 +79,13 @@ static inline int mpoller_del_timer(void *timer, int index, mpoller_t *mpoller)
 
 static inline int mpoller_kick(int fd, mpoller_t *mpoller)
 {
-	int index = (unsigned int)fd % mpoller->nthreads;
+	int index = __mpoller_index(fd, mpoller);
 	return poller_kick(fd, mpoller->poller[index]);
 }
 
 static inline int mpoller_in_thread(int fd, mpoller_t *mpoller)
 {
-	int index = (unsigned int)fd % mpoller->nthreads;
+	int index = __mpoller_index(fd, mpoller);
 	return poller_in_thread(mpoller->poller[index]);
 }
 

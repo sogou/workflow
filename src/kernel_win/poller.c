@@ -165,6 +165,19 @@ static int __wsa_to_errno(int err)
 		return EPROTONOSUPPORT;
 	case WSAEOPNOTSUPP:
 		return EOPNOTSUPP;
+	/* Win32 codes that overlapped socket operations may report. */
+	case ERROR_NETNAME_DELETED:
+		return ECONNRESET;
+	case ERROR_CONNECTION_ABORTED:
+		return ECONNABORTED;
+	case ERROR_CONNECTION_REFUSED:
+		return ECONNREFUSED;
+	case ERROR_SEM_TIMEOUT:
+		return ETIMEDOUT;
+	case ERROR_NETWORK_UNREACHABLE:
+		return ENETUNREACH;
+	case ERROR_HOST_UNREACHABLE:
+		return EHOSTUNREACH;
 	default:
 		return EIO;
 	}
@@ -181,9 +194,10 @@ static inline long __timeout_cmp(const struct __poller_node *node1,
 	return ret;
 }
 
+/* Rounded up, so that a deadline is never reported before it is reached. */
 static long long __timespec_to_ms(const struct timespec *ts)
 {
-	return (long long)ts->tv_sec * 1000 + ts->tv_nsec / 1000000;
+	return (long long)ts->tv_sec * 1000 + (ts->tv_nsec + 999999) / 1000000;
 }
 
 static void __poller_tree_insert(struct __poller_node *node, poller_t *poller)
@@ -2244,8 +2258,25 @@ void poller_destroy(poller_t *poller)
 	__poller_destroy(poller);
 }
 
+static void __poller_free_ctrl_locked(poller_t *poller)
+{
+	struct __poller_ctrl *ctrl;
+
+	while (poller->ctrl_head)
+	{
+		ctrl = poller->ctrl_head;
+		poller->ctrl_head = ctrl->next;
+		free(ctrl);
+	}
+
+	poller->ctrl_tail = NULL;
+}
+
 int poller_start(poller_t *poller)
 {
+	struct __poller_node *node;
+	struct list_head *pos;
+	struct rb_node *rb;
 	HANDLE th;
 
 	AcquireSRWLockExclusive(&poller->mutex);
@@ -2253,6 +2284,21 @@ int poller_start(poller_t *poller)
 	{
 		ReleaseSRWLockExclusive(&poller->mutex);
 		return 0;
+	}
+
+	/* Nodes added while the poller was stopped are started now. */
+	for (rb = poller->tree_first; rb; rb = rb_next(rb))
+	{
+		node = rb_entry(rb, struct __poller_node, rb);
+		if (node->data.fd >= 0)
+			__poller_enqueue_ctrl(poller, CTRL_START, node);
+	}
+
+	list_for_each(pos, &poller->no_timeo_list)
+	{
+		node = list_entry(pos, struct __poller_node, list);
+		if (node->data.fd >= 0)
+			__poller_enqueue_ctrl(poller, CTRL_START, node);
 	}
 
 	poller->stop_requested = 0;
@@ -2264,7 +2310,10 @@ int poller_start(poller_t *poller)
 		poller->stopped = 0;
 	}
 	else
+	{
 		errno = __wsa_to_errno((int)GetLastError());
+		__poller_free_ctrl_locked(poller);
+	}
 
 	ReleaseSRWLockExclusive(&poller->mutex);
 	return -poller->stopped;
@@ -2350,9 +2399,9 @@ int poller_add(const struct poller_data *data, int timeout, poller_t *poller)
 		return -1;
 
 	AcquireSRWLockExclusive(&poller->mutex);
-	if (poller->nodes[data->fd] || poller->stopped || poller->stop_requested)
+	if (poller->nodes[data->fd])
 	{
-		errno = poller->nodes[data->fd] ? EEXIST : EINVAL;
+		errno = EEXIST;
 		ReleaseSRWLockExclusive(&poller->mutex);
 		free(node->res);
 		free(node);
@@ -2365,8 +2414,13 @@ int poller_add(const struct poller_data *data, int timeout, poller_t *poller)
 		list_add_tail(&node->list, &poller->no_timeo_list);
 
 	poller->nodes[data->fd] = node;
-	__poller_enqueue_ctrl(poller, CTRL_START, node);
-	__poller_wake(poller);
+	/* A stopped poller starts the node in poller_start(). */
+	if (!poller->stopped)
+	{
+		__poller_enqueue_ctrl(poller, CTRL_START, node);
+		__poller_wake(poller);
+	}
+
 	ReleaseSRWLockExclusive(&poller->mutex);
 	return 0;
 }
@@ -2397,7 +2451,7 @@ int poller_del(int fd, poller_t *poller)
 		node->state = PR_ST_DELETED;
 		__poller_cancel_op_locked(node);
 		__poller_cancel_detached_locked(poller, fd);
-		stopped = poller->stopped || poller->stop_requested;
+		stopped = poller->stopped;
 		if (!stopped)
 			__poller_enqueue_ctrl(poller, CTRL_DELIVER, node);
 	}
@@ -2426,13 +2480,15 @@ int poller_mod(const struct poller_data *data, int timeout, poller_t *poller)
 	struct __poller_node *node;
 	struct __poller_node *orig;
 	int detached;
+	int stopped;
+
 	node = __poller_new_node(data, timeout, poller);
 	if (!node)
 		return -1;
 
 	AcquireSRWLockExclusive(&poller->mutex);
 	orig = poller->nodes[data->fd];
-	if (orig && !poller->stopped && !poller->stop_requested)
+	if (orig)
 	{
 		poller->nodes[data->fd] = NULL;
 		if (orig->in_rbtree)
@@ -2463,7 +2519,10 @@ int poller_mod(const struct poller_data *data, int timeout, poller_t *poller)
 		}
 		else
 			__poller_cancel_op_locked(orig);
-		__poller_enqueue_ctrl(poller, CTRL_DELIVER, orig);
+
+		stopped = poller->stopped;
+		if (!stopped)
+			__poller_enqueue_ctrl(poller, CTRL_DELIVER, orig);
 
 		if (timeout >= 0)
 			__poller_insert_node(node, poller);
@@ -2471,14 +2530,27 @@ int poller_mod(const struct poller_data *data, int timeout, poller_t *poller)
 			list_add_tail(&node->list, &poller->no_timeo_list);
 
 		poller->nodes[data->fd] = node;
-		if (!detached)
-			__poller_enqueue_ctrl(poller, CTRL_START, node);
-		__poller_wake(poller);
+		/* A stopped poller starts the node in poller_start(). */
+		if (!poller->stopped)
+		{
+			if (!detached)
+				__poller_enqueue_ctrl(poller, CTRL_START, node);
+
+			__poller_wake(poller);
+		}
+
 		ReleaseSRWLockExclusive(&poller->mutex);
+		if (stopped)
+		{
+			free(orig->res);
+			orig->res = NULL;
+			poller->callback((struct poller_result *)orig, poller->context);
+		}
+
 		return 0;
 	}
 
-	errno = orig ? EINVAL : ENOENT;
+	errno = ENOENT;
 	ReleaseSRWLockExclusive(&poller->mutex);
 	free(node->res);
 	free(node);
@@ -2562,15 +2634,6 @@ int poller_add_timer(const struct timespec *value, void *context, void **timer,
 
 	*timer = node;
 	AcquireSRWLockExclusive(&poller->mutex);
-	if (poller->stopped || poller->stop_requested)
-	{
-		ReleaseSRWLockExclusive(&poller->mutex);
-		free(node);
-		*timer = NULL;
-		errno = EINVAL;
-		return -1;
-	}
-
 	if (value->tv_sec >= 0)
 		__poller_insert_node(node, poller);
 	else

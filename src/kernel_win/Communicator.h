@@ -325,8 +325,6 @@ private:
 
 	void shutdown_io_service(IOService *service);
 
-	int send_message_sync(struct iovec vectors[], int cnt,
-						  struct CommConnEntry *entry);
 	int send_message_async(struct iovec vectors[], int cnt,
 						   struct CommConnEntry *entry);
 

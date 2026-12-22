@@ -410,73 +410,6 @@ void Communicator::shutdown_service(CommService *service)
 	service->decref();
 }
 
-#ifndef IOV_MAX
-# define IOV_MAX	16
-#endif
-
-int Communicator::send_message_sync(struct iovec vectors[], int cnt,
-									struct CommConnEntry *entry)
-{
-	CommSession *session = entry->session;
-	CommService *service;
-	int timeout;
-
-	/* Writes are always posted to IOCP asynchronously. Only an empty
-	 * message is completed here, with the same state transitions as a
-	 * message that was fully written synchronously. */
-	(void)vectors;
-	if (cnt != 0)
-		return cnt;
-
-	service = entry->service;
-	if (service)
-	{
-		InterlockedIncrement(&entry->ref);
-		timeout = session->keep_alive_timeout();
-		switch (timeout)
-		{
-		default:
-			mpoller_set_timeout(entry->sockfd, timeout, this->mpoller);
-			pthread_mutex_lock(&service->mutex);
-			if (service->listen_fd >= 0)
-			{
-				entry->state = CONN_STATE_KEEPALIVE;
-				list_add(&entry->list, &service->keep_alive_list);
-				entry = NULL;
-			}
-
-			pthread_mutex_unlock(&service->mutex);
-			if (entry)
-			{
-		case 0:
-				mpoller_del(entry->sockfd, this->mpoller);
-				entry->state = CONN_STATE_CLOSING;
-			}
-		}
-	}
-	else
-	{
-		if (entry->state == CONN_STATE_IDLE)
-		{
-			timeout = session->first_timeout();
-			if (timeout == 0)
-				timeout = Communicator::first_timeout_recv(session);
-			else
-			{
-				session->timeout = -1;
-				session->begin_time.tv_sec = -1;
-				session->begin_time.tv_nsec = 0;
-			}
-
-			mpoller_set_timeout(entry->sockfd, timeout, this->mpoller);
-		}
-
-		entry->state = CONN_STATE_RECEIVING;
-	}
-
-	return 0;
-}
-
 int Communicator::send_message_async(struct iovec vectors[], int cnt,
 									 struct CommConnEntry *entry)
 {
@@ -485,6 +418,8 @@ int Communicator::send_message_async(struct iovec vectors[], int cnt,
 	int ret;
 	int i;
 
+	/* Writes are always posted to the poller. An empty message (cnt == 0)
+	 * is completed by the poller right away with PR_ST_FINISHED. */
 	entry->write_iov = (struct iovec *)malloc(cnt * sizeof (struct iovec));
 	if (entry->write_iov)
 	{
@@ -533,7 +468,6 @@ int Communicator::send_message_async(struct iovec vectors[], int cnt,
 int Communicator::send_message(struct CommConnEntry *entry)
 {
 	struct iovec vectors[ENCODE_IOV_MAX];
-	struct iovec *end;
 	int cnt;
 
 	cnt = entry->session->out->encode(vectors, ENCODE_IOV_MAX);
@@ -544,12 +478,7 @@ int Communicator::send_message(struct CommConnEntry *entry)
 		return -1;
 	}
 
-	end = vectors + cnt;
-	cnt = this->send_message_sync(vectors, cnt, entry);
-	if (cnt <= 0)
-		return cnt;
-
-	return this->send_message_async(end - cnt, cnt, entry);
+	return this->send_message_async(vectors, cnt, entry);
 }
 
 void Communicator::handle_incoming_request(struct poller_result *res)
@@ -924,22 +853,7 @@ void Communicator::handle_connect_result(struct poller_result *res)
 			if (session->out)
 			{
 				ret = this->send_message(entry);
-				if (ret == 0)
-				{
-					res->data.operation = PD_OP_READ;
-					res->data.create_message = Communicator::create_reply;
-					res->data.message = NULL;
-					timeout = session->first_timeout();
-					if (timeout == 0)
-						timeout = Communicator::first_timeout_recv(session);
-					else
-					{
-						session->timeout = -1;
-						session->begin_time.tv_sec = -1;
-						session->begin_time.tv_nsec = 0;
-					}
-				}
-				else if (ret > 0)
+				if (ret > 0)
 					break;
 			}
 		}

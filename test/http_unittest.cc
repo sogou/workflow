@@ -16,6 +16,8 @@
   Author: Wu Jiaxu (wujiaxu@sogou-inc.com)
 */
 
+#include <string.h>
+#include <sys/uio.h>
 #include <mutex>
 #include <condition_variable>
 #include <chrono>
@@ -24,6 +26,7 @@
 #include "workflow/WFOperator.h"
 #include "workflow/WFHttpServer.h"
 #include "workflow/HttpUtil.h"
+#include "workflow/http_parser.h"
 
 #define RETRY_MAX  3
 
@@ -209,6 +212,116 @@ KZ1lOvb+vi3TLrQf4tfBekrXXe5tZK40QSJ7UdtY7HHrrbAXU+8=
 	lock.unlock();
 	http_server.stop();
 	https_server.stop();
+}
+
+TEST(http_unittest, EmptyReasonPhrase)
+{
+	http_parser_t parser;
+	size_t n;
+	int ret;
+
+	/* RFC 7230 / 9112: empty reason-phrase with trailing SP + chunked body */
+	const char *resp_sp =
+		"HTTP/1.1 200 \r\n"
+		"Transfer-Encoding: chunked\r\n"
+		"\r\n"
+		"5\r\nhello\r\n"
+		"0\r\n\r\n";
+	http_parser_init(1, &parser);
+	n = strlen(resp_sp);
+	ret = http_parser_append_message(resp_sp, &n, &parser);
+	EXPECT_EQ(ret, 1);
+	ASSERT_NE(http_parser_get_version(&parser), nullptr);
+	ASSERT_NE(http_parser_get_code(&parser), nullptr);
+	ASSERT_NE(http_parser_get_phrase(&parser), nullptr);
+	EXPECT_STREQ(http_parser_get_version(&parser), "HTTP/1.1");
+	EXPECT_STREQ(http_parser_get_code(&parser), "200");
+	EXPECT_STREQ(http_parser_get_phrase(&parser), "");
+	EXPECT_EQ(http_parser_chunked(&parser), 1);
+	http_parser_deinit(&parser);
+
+	/* HttpResponse end-to-end: parse chunked body & re-encode with empty phrase */
+	{
+		struct TestHttpResponse : public protocol::HttpResponse
+		{
+			using HttpResponse::append;
+			using HttpMessage::encode;
+		};
+		TestHttpResponse resp;
+		n = strlen(resp_sp);
+		EXPECT_EQ(resp.append(resp_sp, &n), 1);
+		ASSERT_NE(resp.get_status_code(), nullptr);
+		ASSERT_NE(resp.get_reason_phrase(), nullptr);
+		EXPECT_STREQ(resp.get_status_code(), "200");
+		EXPECT_STREQ(resp.get_reason_phrase(), "");
+
+		EXPECT_TRUE(resp.is_chunked());
+		EXPECT_EQ(protocol::HttpUtil::decode_chunked_body(&resp), "hello");
+
+		struct iovec vectors[32];
+		int vcnt = resp.encode(vectors, 32);
+		EXPECT_GT(vcnt, 0);
+	}
+
+	/* RFC 9112: empty reason-phrase without trailing SP */
+	const char *resp_no_sp =
+		"HTTP/1.1 200\r\n"
+		"Content-Length: 2\r\n"
+		"\r\n"
+		"ok";
+	http_parser_init(1, &parser);
+	n = strlen(resp_no_sp);
+	ret = http_parser_append_message(resp_no_sp, &n, &parser);
+	EXPECT_EQ(ret, 1);
+	EXPECT_STREQ(http_parser_get_code(&parser), "200");
+	EXPECT_STREQ(http_parser_get_phrase(&parser), "");
+	const void *body = nullptr;
+	size_t body_len = 0;
+	EXPECT_EQ(http_parser_get_body(&body, &body_len, &parser), 0);
+	ASSERT_EQ(body_len, 2u);
+	EXPECT_EQ(memcmp(body, "ok", 2), 0);
+	http_parser_deinit(&parser);
+
+	/* Incremental byte-by-byte parsing with trailing spaces */
+	const char *resp_inc = "HTTP/1.1 204   \r\n\r\n";
+	http_parser_init(1, &parser);
+	ret = 0;
+	for (size_t i = 0; resp_inc[i] != '\0'; i++)
+	{
+		n = 1;
+		ret = http_parser_append_message(resp_inc + i, &n, &parser);
+		if (ret != 0)
+			break;
+	}
+	EXPECT_EQ(ret, 1);
+	EXPECT_STREQ(http_parser_get_code(&parser), "204");
+	EXPECT_STREQ(http_parser_get_phrase(&parser), "");
+	http_parser_deinit(&parser);
+
+	/* Normal reason-phrase still works */
+	const char *resp_ok = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
+	http_parser_init(1, &parser);
+	n = strlen(resp_ok);
+	ret = http_parser_append_message(resp_ok, &n, &parser);
+	EXPECT_EQ(ret, 1);
+	EXPECT_STREQ(http_parser_get_phrase(&parser), "OK");
+	http_parser_deinit(&parser);
+
+	/* Response missing status code must still fail */
+	const char *resp_bad = "HTTP/1.1 \r\n\r\n";
+	http_parser_init(1, &parser);
+	n = strlen(resp_bad);
+	ret = http_parser_append_message(resp_bad, &n, &parser);
+	EXPECT_EQ(ret, -2);
+	http_parser_deinit(&parser);
+
+	/* Request line missing HTTP version must still fail */
+	const char *req_bad = "GET / \r\n\r\n";
+	http_parser_init(0, &parser);
+	n = strlen(req_bad);
+	ret = http_parser_append_message(req_bad, &n, &parser);
+	EXPECT_EQ(ret, -2);
+	http_parser_deinit(&parser);
 }
 
 #if OPENSSL_VERSION_NUMBER >= 0x10100000L

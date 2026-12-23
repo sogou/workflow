@@ -16,6 +16,7 @@
   Author: Xie Han (xiehan@sogou-inc.com)
 */
 
+#include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
 #include "list.h"
@@ -175,12 +176,6 @@ static int __match_status_line(const char *version, size_t version_len,
 					strncmp(version, "HTTP/0", 6) == 0)
 				{
 					parser->keep_alive = 0;
-				}
-
-				if (*code == '1' || strcmp(code, "204") == 0 ||
-					strcmp(code, "304") == 0)
-				{
-					parser->transfer_length = 0;
 				}
 
 				free(parser->version);
@@ -497,7 +492,6 @@ static int __parse_chunk_data(const char *ptr, size_t len,
 {
 	size_t min = MIN(HTTP_CHUNK_LINE_MAX, len);
 	size_t chunk_size;
-	char *end;
 	size_t i;
 
 	for (i = 0; i < min; i++)
@@ -507,13 +501,10 @@ static int __parse_chunk_data(const char *ptr, size_t len,
 			if (i == len - 1)
 				return 0;
 
-			if (ptr[i + 1] != '\n')
+			if (ptr[i + 1] != '\n' || !isxdigit((unsigned char)ptr[0]))
 				return -2;
 
-			chunk_size = strtoul(ptr, &end, 16);
-			if (end == ptr)
-				return -2;
-
+			chunk_size = strtoul(ptr, NULL, 16);
 			if (chunk_size == 0)
 			{
 				chunk_size = i + 2;
@@ -652,6 +643,13 @@ int http_parser_append_message(const void *buf, size_t *n,
 		ret = __parse_message_header(parser->msgbuf, parser->msgsize, parser);
 		if (ret <= 0)
 			return ret;
+
+		if (parser->is_resp && (*parser->code == '1' ||
+								strcmp(parser->code, "204") == 0 ||
+								strcmp(parser->code, "304") == 0))
+		{
+			parser->transfer_length = 0;
+		}
 
 		if (parser->chunked)
 		{

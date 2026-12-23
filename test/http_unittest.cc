@@ -19,6 +19,10 @@
 #include <mutex>
 #include <condition_variable>
 #include <chrono>
+#include <string>
+#include <string.h>
+#include <strings.h>
+#include <netinet/in.h>
 #include <gtest/gtest.h>
 #include "workflow/WFTaskFactory.h"
 #include "workflow/WFOperator.h"
@@ -68,6 +72,90 @@ TEST(http_unittest, WFHttpTask1)
 		cond.wait(lock);
 
 	lock.unlock();
+}
+
+static std::string __redirect_post(unsigned short port, const char *path)
+{
+	std::mutex mutex;
+	std::condition_variable cond;
+	bool done = false;
+	std::string result;
+	std::string url = "http://127.0.0.1:" + std::to_string(port) + path;
+	auto *task = WFTaskFactory::create_http_task(url, 1, 0,
+										[&](WFHttpTask *task) {
+		const void *body;
+		size_t size;
+
+		EXPECT_EQ(task->get_state(), WFT_STATE_SUCCESS);
+		if (task->get_state() == WFT_STATE_SUCCESS &&
+			task->get_resp()->get_parsed_body(&body, &size))
+		{
+			result.assign((const char *)body, size);
+		}
+
+		mutex.lock();
+		done = true;
+		cond.notify_one();
+		mutex.unlock();
+	});
+
+	task->get_req()->set_method("POST");
+	task->get_req()->add_header_pair("Content-Type", "text/plain");
+	task->get_req()->append_output_body("hello");
+	task->start();
+
+	std::unique_lock<std::mutex> lock(mutex);
+	while (!done)
+		cond.wait(lock);
+
+	return result;
+}
+
+TEST(http_unittest, RedirectPost)
+{
+	/* '/<code>' is redirected to '/', which describes the request received. */
+	WFHttpServer server([](WFHttpTask *task) {
+		auto *req = task->get_req();
+		auto *resp = task->get_resp();
+		std::string uri = req->get_request_uri();
+		protocol::HttpHeaderCursor cursor(req);
+		std::string name;
+		std::string value;
+		const void *body;
+		size_t size;
+
+		if (uri != "/")
+		{
+			resp->set_status_code(uri.substr(1));
+			resp->add_header_pair("Location", "/");
+			return;
+		}
+
+		resp->append_output_body(req->get_method());
+		while (cursor.next(name, value))
+		{
+			if (strncasecmp(name.c_str(), "Content-", 8) == 0)
+				resp->append_output_body("|" + name + ":" + value);
+		}
+
+		if (req->get_parsed_body(&body, &size) && size > 0)
+			resp->append_output_body("|" + std::string((const char *)body, size));
+	});
+	struct sockaddr_in addr;
+	socklen_t addrlen = sizeof addr;
+
+	ASSERT_EQ(server.start("127.0.0.1", 0), 0);
+	ASSERT_EQ(server.get_listen_addr((struct sockaddr *)&addr, &addrlen), 0);
+
+	unsigned short port = ntohs(addr.sin_port);
+	const char *post = "POST|Content-Type:text/plain|Content-Length:5|hello";
+
+	EXPECT_EQ(__redirect_post(port, "/301"), "GET");
+	EXPECT_EQ(__redirect_post(port, "/302"), "GET");
+	EXPECT_EQ(__redirect_post(port, "/303"), "GET");
+	EXPECT_EQ(__redirect_post(port, "/307"), post);
+	EXPECT_EQ(__redirect_post(port, "/308"), post);
+	server.stop();
 }
 
 TEST(http_unittest, WFHttpTask2)

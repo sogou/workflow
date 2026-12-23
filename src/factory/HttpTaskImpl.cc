@@ -334,6 +334,36 @@ bool ComplexHttpTask::redirect_url(HttpResponse *client_resp,
 	return false;
 }
 
+/* Remove the body and the headers describing it, when redirected to GET. */
+static void __remove_request_body(HttpRequest *req)
+{
+	static const char *const names[] = {
+		"Content-Length",
+		"Transfer-Encoding",
+		"Content-Type",
+		"Content-Encoding",
+		"Content-Language",
+		"Content-Location",
+		"Expect",
+	};
+	HttpHeaderCursor cursor(req);
+
+	for (const char *name : names)
+	{
+		struct HttpMessageHeader header = {
+			.name		=	name,
+			.name_len	=	strlen(name)
+		};
+
+		while (cursor.find_and_erase(&header))
+			;
+
+		cursor.rewind();
+	}
+
+	req->clear_output_body();
+}
+
 bool ComplexHttpTask::need_redirect(const ParsedURI& uri, ParsedURI& new_uri)
 {
 	HttpRequest *client_req = this->get_req();
@@ -357,6 +387,7 @@ bool ComplexHttpTask::need_redirect(const ParsedURI& uri, ParsedURI& new_uri)
 				strcasecmp(method, HttpMethodHead) != 0)
 			{
 				client_req->set_method(HttpMethodGet);
+				__remove_request_body(client_req);
 			}
 
 			return true;

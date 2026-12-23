@@ -321,7 +321,8 @@ static int parse_row_packet(const void *buf, size_t len, mysql_parser_t *parser)
 		return 0;
 	}
 
-	if (*p == MYSQL_PACKET_HEADER_EOF)
+	// A row may also begin with 0xfe, when the first cell is 16MB or larger.
+	if (*p == MYSQL_PACKET_HEADER_EOF && buf_end - p < 9)
 	{
 		parser->parse = parse_eof_packet;
 		parser->current_result_set->rows_end_offset = parser->offset;

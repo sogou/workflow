@@ -325,6 +325,7 @@ static int __parse_start_line(const char *ptr, size_t len,
 
 				l3 = ptr + len - p3;
 			}
+
 			if (parser->is_resp)
 				ret = __match_status_line(p1, l1, p2, l2, p3, l3, parser);
 			else

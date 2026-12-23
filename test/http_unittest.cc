@@ -17,7 +17,9 @@
 */
 
 #include <string.h>
+#ifndef _WIN32
 #include <sys/uio.h>
+#endif
 #include <mutex>
 #include <condition_variable>
 #include <chrono>

@@ -17,11 +17,17 @@
 */
 
 #include <string.h>
+#ifndef _WIN32
 #include <unistd.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <thread>
+#else
+#include "win_compat.h"
+#define MSG_NOSIGNAL 0
+#define close closesocket
+#endif
 #include <string>
 #include <mutex>
 #include <condition_variable>
@@ -32,6 +38,40 @@
 #include "workflow/MySQLResult.h"
 
 #define RETRY_MAX  3
+
+#ifdef _WIN32
+struct __ServerThread
+{
+	HANDLE handle;
+	int (*func)(int);
+	int arg;
+	int ret;
+
+	static DWORD WINAPI start(void *p)
+	{
+		__ServerThread *t = (__ServerThread *)p;
+
+		t->ret = t->func(t->arg);
+		return 0;
+	}
+
+	void run(int (*f)(int), int a)
+	{
+		func = f;
+		arg = a;
+		handle = CreateThread(NULL, 0, start, this, 0, NULL);
+	}
+
+	void join()
+	{
+		if (handle)
+		{
+			WaitForSingleObject(handle, INFINITE);
+			CloseHandle(handle);
+		}
+	}
+};
+#endif
 
 static void __mysql_process(WFMySQLTask *task)
 {
@@ -60,7 +100,7 @@ static int __recv_character_set(int listen_fd)
 	{
 		if (send(fd, handshake, sizeof handshake, MSG_NOSIGNAL) ==
 				(ssize_t)sizeof handshake &&
-			recv(fd, buf, sizeof buf, MSG_WAITALL) == (ssize_t)sizeof buf)
+			recv(fd, (char *)buf, sizeof buf, MSG_WAITALL) == (ssize_t)sizeof buf)
 		{
 			ret = buf[12];
 		}
@@ -83,6 +123,11 @@ TEST(mysql_unittest, CharacterSetId)
 	};
 	struct sockaddr_in addr = { };
 	socklen_t addrlen = sizeof addr;
+#ifdef _WIN32
+	WSADATA wsa_data;
+
+	ASSERT_EQ(WSAStartup(MAKEWORD(2, 2), &wsa_data), 0);
+#endif
 	int listen_fd = socket(AF_INET, SOCK_STREAM, 0);
 
 	addr.sin_family = AF_INET;
@@ -98,9 +143,15 @@ TEST(mysql_unittest, CharacterSetId)
 		std::condition_variable cond;
 		bool done = false;
 		int id = -1;
+#ifndef _WIN32
 		std::thread server([&id, listen_fd]() {
 			id = __recv_character_set(listen_fd);
 		});
+#else
+		__ServerThread server;
+
+		server.run(__recv_character_set, listen_fd);
+#endif
 		std::string url = "mysql://user:pass@127.0.0.1:" +
 						  std::to_string(ntohs(addr.sin_port)) +
 						  "/db?character_set=" + charset.name;
@@ -115,6 +166,9 @@ TEST(mysql_unittest, CharacterSetId)
 		task->get_req()->set_query("select 1");
 		task->start();
 		server.join();
+#ifdef _WIN32
+		id = server.ret;
+#endif
 		EXPECT_EQ(id, charset.id) << charset.name;
 
 		std::unique_lock<std::mutex> lock(mutex);
@@ -123,6 +177,9 @@ TEST(mysql_unittest, CharacterSetId)
 	}
 
 	close(listen_fd);
+#ifdef _WIN32
+	WSACleanup();
+#endif
 }
 
 static void test_client(const char *url, const char *sql, std::mutex& mutex, std::condition_variable& cond, bool& done)

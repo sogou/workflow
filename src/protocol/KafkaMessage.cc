@@ -2129,13 +2129,18 @@ int KafkaRequest::encode_produce(struct iovec vectors[], int max)
 		{
 			KafkaBlock compress_block;
 			KafkaBlock record_block;
-			struct timespec ts;
 
 			if (record->get_timestamp() == 0)
 			{
+#ifndef _WIN32
+				struct timespec ts;
+
 				clock_gettime(CLOCK_REALTIME, &ts);
 				record->set_timestamp((ts.tv_sec * 1000000000 +
 									   ts.tv_nsec) / 1000 / 1000);
+#else
+				record->set_timestamp(realtime_ms());
+#endif
 			}
 
 			if (batch_cnt == 0)

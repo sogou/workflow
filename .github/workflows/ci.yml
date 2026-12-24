@@ -89,16 +89,19 @@ jobs:
           mingw-w64-ucrt-x86_64-openssl
           mingw-w64-ucrt-x86_64-gtest
           mingw-w64-ucrt-x86_64-zlib
+          mingw-w64-ucrt-x86_64-snappy
+          mingw-w64-ucrt-x86_64-zstd
+          mingw-w64-ucrt-x86_64-lz4
     - name: build
       shell: msys2 {0}
       run: |
-        cmake -S . -B build_lib -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        cmake -S . -B build_lib -G Ninja -DCMAKE_BUILD_TYPE=Release -DKAFKA=y \
           -DCMAKE_PREFIX_PATH="$(cygpath -w "$MINGW_PREFIX")"
         cmake --build build_lib
     - name: build tutorial
       shell: msys2 {0}
       run: |
-        cmake -S tutorial -B build_tutorial -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        cmake -S tutorial -B build_tutorial -G Ninja -DCMAKE_BUILD_TYPE=Release -DKAFKA=y \
           -DCMAKE_PREFIX_PATH="$(cygpath -w "$MINGW_PREFIX")"
         cmake --build build_tutorial
     - name: build test

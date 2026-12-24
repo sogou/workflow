@@ -152,17 +152,25 @@ if (KAFKA STREQUAL "y")
 				${STATIC_LIB_NAME} ZLIB::ZLIB ${LZ4_LIB} ${ZSTD_LIB} ${SNAPPY_LIB})
 	set_target_properties(${KAFKA_STATIC_LIB_NAME} PROPERTIES OUTPUT_NAME "wfkafka")
 
-	set(KAFKA_SHARED_LIB_NAME "wfkafka-shared")
-	add_library(
-		${KAFKA_SHARED_LIB_NAME} SHARED
-		$<TARGET_OBJECTS:client_kafka>
-		$<TARGET_OBJECTS:util_kafka>
-		$<TARGET_OBJECTS:protocol_kafka>
-		$<TARGET_OBJECTS:factory_kafka>
-	)
-	target_link_libraries(${KAFKA_SHARED_LIB_NAME} PUBLIC
-				${SHARED_LIB_NAME} ZLIB::ZLIB ${LZ4_LIB} ${ZSTD_LIB} ${SNAPPY_LIB})
-	set_target_properties(${KAFKA_SHARED_LIB_NAME} PROPERTIES OUTPUT_NAME "wfkafka" VERSION ${PROJECT_VERSION} SOVERSION ${PROJECT_VERSION_MAJOR})
+	# Like workflow, MSVC builds only the static library.
+	if (NOT MSVC)
+		set(KAFKA_SHARED_LIB_NAME "wfkafka-shared")
+		add_library(
+			${KAFKA_SHARED_LIB_NAME} SHARED
+			$<TARGET_OBJECTS:client_kafka>
+			$<TARGET_OBJECTS:util_kafka>
+			$<TARGET_OBJECTS:protocol_kafka>
+			$<TARGET_OBJECTS:factory_kafka>
+		)
+		if (MINGW)
+			# The statically linked libstdc++ needs pthread_key_*. Take them
+			# from the WinAPI layer instead of winpthreads.
+			target_sources(${KAFKA_SHARED_LIB_NAME} PRIVATE kernel_win/pthread_sync.c)
+		endif ()
+		target_link_libraries(${KAFKA_SHARED_LIB_NAME} PUBLIC
+					${SHARED_LIB_NAME} ZLIB::ZLIB ${LZ4_LIB} ${ZSTD_LIB} ${SNAPPY_LIB})
+		set_target_properties(${KAFKA_SHARED_LIB_NAME} PROPERTIES OUTPUT_NAME "wfkafka" VERSION ${PROJECT_VERSION} SOVERSION ${PROJECT_VERSION_MAJOR})
+	endif ()
 endif ()
 
 install(
@@ -185,11 +193,13 @@ if (KAFKA STREQUAL "y")
 		ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
 		COMPONENT devel
 	)
-	install(
-		TARGETS ${KAFKA_SHARED_LIB_NAME}
-		LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-		COMPONENT devel
-	)
+	if (NOT MSVC)
+		install(
+			TARGETS ${KAFKA_SHARED_LIB_NAME}
+			LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+			COMPONENT devel
+		)
+	endif ()
 endif ()
 
 target_include_directories(${STATIC_LIB_NAME} BEFORE PUBLIC
@@ -204,7 +214,9 @@ if (KAFKA STREQUAL "y")
 	target_include_directories(${KAFKA_STATIC_LIB_NAME} BEFORE PUBLIC
 		"$<BUILD_INTERFACE:${INC_DIR}>"
 		"$<INSTALL_INTERFACE:${INC_DIR}>")
-	target_include_directories(${KAFKA_SHARED_LIB_NAME} BEFORE PUBLIC
-		"$<BUILD_INTERFACE:${INC_DIR}>"
-		"$<INSTALL_INTERFACE:${INC_DIR}>")
+	if (NOT MSVC)
+		target_include_directories(${KAFKA_SHARED_LIB_NAME} BEFORE PUBLIC
+			"$<BUILD_INTERFACE:${INC_DIR}>"
+			"$<INSTALL_INTERFACE:${INC_DIR}>")
+	endif ()
 endif ()

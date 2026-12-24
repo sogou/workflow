@@ -148,6 +148,18 @@ static inline long long monotonic_ms(void)
 	return monotonic_ns() / 1000000;
 }
 
+/* Milliseconds since the Unix epoch (wall clock). */
+static inline long long realtime_ms(void)
+{
+	FILETIME ft;
+	ULARGE_INTEGER t;
+
+	GetSystemTimeAsFileTime(&ft);
+	t.LowPart = ft.dwLowDateTime;
+	t.HighPart = ft.dwHighDateTime;
+	return (long long)((t.QuadPart - 116444736000000000ULL) / 10000);
+}
+
 static inline void monotonic_timespec(struct timespec *ts)
 {
 	long long ns = monotonic_ns();

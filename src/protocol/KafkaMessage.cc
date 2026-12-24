@@ -1141,7 +1141,6 @@ static int parse_varint_u64(void **buf, size_t *size, uint64_t *val)
 	size_t off = 0;
 	uint64_t num = 0;
 	int shift = 0;
-	size_t org_size = *size;
 
 	do
 	{

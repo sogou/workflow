@@ -501,16 +501,16 @@ static void __split_merge_str(const char *p, bool is_nameserver,
 {
 	const char *start;
 
-	if (!isspace(*p))
+	if (!isspace((unsigned char)*p))
 		return;
 
 	while (1)
 	{
-		while (isspace(*p))
+		while (isspace((unsigned char)*p))
 			p++;
 
 		start = p;
-		while (*p && *p != '#' && *p != ';' && !isspace(*p))
+		while (*p && *p != '#' && *p != ';' && !isspace((unsigned char)*p))
 			p++;
 
 		if (start == p)
@@ -545,16 +545,16 @@ static void __set_options(const char *p,
 	const char *start;
 	const char *opt;
 
-	if (!isspace(*p))
+	if (!isspace((unsigned char)*p))
 		return;
 
 	while (1)
 	{
-		while (isspace(*p))
+		while (isspace((unsigned char)*p))
 			p++;
 
 		start = p;
-		while (*p && *p != '#' && *p != ';' && !isspace(*p))
+		while (*p && *p != '#' && *p != ';' && !isspace((unsigned char)*p))
 			p++;
 
 		if (start == p)

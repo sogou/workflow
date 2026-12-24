@@ -39,6 +39,136 @@ static void __http_process(WFHttpTask *task)
 	resp->add_header_pair("Content-Type", "text/plain");
 }
 
+class __InterimResponse : public protocol::HttpResponse
+{
+public:
+	/* Append 'step' bytes at a time, until the message is finished. */
+	int append_all(const std::string& msg, size_t step, size_t *consumed)
+	{
+		size_t size;
+		int ret = 0;
+
+		*consumed = 0;
+		while (ret == 0 && *consumed < msg.size())
+		{
+			size = msg.size() - *consumed;
+			if (size > step)
+				size = step;
+
+			ret = this->append(msg.data() + *consumed, &size);
+			*consumed += size;
+		}
+
+		return ret;
+	}
+};
+
+TEST(http_unittest, InterimResponse)
+{
+	const std::string interims[] = {
+		"HTTP/1.1 100 Continue\r\n\r\n",
+		"HTTP/1.1 102 Processing\r\n\r\n",
+		"HTTP/1.1 103 Early Hints\r\nLink: </a.css>; rel=preload\r\n\r\n",
+		"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 103 Early Hints\r\n\r\n",
+	};
+	const std::string header = "HTTP/1.1 200 OK\r\n";
+	const std::string bodies[] = {
+		"Content-Length: 5\r\n\r\nhello",
+		"Transfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+	};
+
+	for (const std::string& interim : interims)
+	{
+		for (const std::string& body : bodies)
+		{
+			std::string msg = interim + header + body;
+
+			for (size_t step = 1; step <= msg.size(); step++)
+			{
+				__InterimResponse resp;
+				size_t consumed;
+				const void *data;
+				size_t size;
+
+				ASSERT_EQ(resp.append_all(msg, step, &consumed), 1);
+				EXPECT_EQ(consumed, msg.size());
+				EXPECT_STREQ(resp.get_status_code(), "200");
+				ASSERT_TRUE(resp.get_parsed_body(&data, &size));
+				EXPECT_EQ(size, body.size() - body.find("\r\n\r\n") - 4);
+			}
+		}
+
+		/* The final response of a HEAD request has no body. */
+		std::string msg = interim + header + "Content-Length: 5\r\n\r\n";
+
+		for (size_t step = 1; step <= msg.size(); step++)
+		{
+			__InterimResponse resp;
+			size_t consumed;
+
+			resp.parse_zero_body();
+			EXPECT_EQ(resp.append_all(msg, step, &consumed), 1);
+			EXPECT_EQ(consumed, msg.size());
+			EXPECT_STREQ(resp.get_status_code(), "200");
+		}
+	}
+}
+
+TEST(http_unittest, NoBodyResponse)
+{
+	/* 101 is a final response. */
+	const std::string msgs[] = {
+		"HTTP/1.1 101 Switching Protocols\r\nUpgrade: foo\r\n\r\n",
+		"HTTP/1.1 204 No Content\r\n\r\n",
+		"HTTP/1.1 304 Not Modified\r\nContent-Length: 5\r\n\r\n",
+	};
+
+	for (const std::string& msg : msgs)
+	{
+		for (size_t step = 1; step <= msg.size(); step++)
+		{
+			__InterimResponse resp;
+			size_t consumed;
+
+			EXPECT_EQ(resp.append_all(msg, step, &consumed), 1);
+			EXPECT_EQ(consumed, msg.size());
+			EXPECT_EQ(msg.compare(9, 3, resp.get_status_code()), 0);
+		}
+	}
+}
+
+class __ChunkedRequest : public protocol::HttpRequest
+{
+public:
+	int append_body(const std::string& body)
+	{
+		std::string msg = "POST / HTTP/1.1\r\n"
+						  "Transfer-Encoding: chunked\r\n\r\n" + body;
+		size_t size = msg.size();
+		return this->append(msg.data(), &size);
+	}
+
+protected:
+	virtual int feedback(const void *buf, size_t size) { return size; }
+};
+
+TEST(http_unittest, ChunkBody)
+{
+	std::string decoded_body("hello");
+	const std::string test_bodies[] = {
+		std::string("5\r\nhello\r\n0\r\n\r\n"),
+		std::string("5;a=b\r\nhello\r\n0\r\n\r\n", 19),
+		std::string("5;a=\0\r\nhello\r\n0\0\r\n\r\n", 20),
+	};
+
+	for (const std::string& body : test_bodies)
+	{
+		__ChunkedRequest req;
+		EXPECT_EQ(req.append_body(body), 1);
+		EXPECT_EQ(protocol::HttpUtil::decode_chunked_body(&req), decoded_body);
+	}
+}
+
 TEST(http_unittest, WFHttpTask1)
 {
 	std::mutex mutex;

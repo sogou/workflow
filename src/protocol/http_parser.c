@@ -18,6 +18,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 #include "list.h"
 #include "http_parser.h"
 
@@ -177,12 +178,6 @@ static int __match_status_line(const char *version, size_t version_len,
 					parser->keep_alive = 0;
 				}
 
-				if (*code == '1' || strcmp(code, "204") == 0 ||
-					strcmp(code, "304") == 0)
-				{
-					parser->transfer_length = 0;
-				}
-
 				free(parser->version);
 				free(parser->code);
 				free(parser->phrase);
@@ -239,7 +234,7 @@ static void __check_message_header(const char *name, size_t name_len,
 				char buf[16];
 				memcpy(buf, value, value_len);
 				buf[value_len] = '\0';
-				parser->content_length = atol(buf);
+				parser->content_length = strtoul(buf, NULL, 10);
 			}
 		}
 
@@ -497,7 +492,6 @@ static int __parse_chunk_data(const char *ptr, size_t len,
 {
 	size_t min = MIN(HTTP_CHUNK_LINE_MAX, len);
 	size_t chunk_size;
-	char *end;
 	size_t i;
 
 	for (i = 0; i < min; i++)
@@ -507,13 +501,10 @@ static int __parse_chunk_data(const char *ptr, size_t len,
 			if (i == len - 1)
 				return 0;
 
-			if (ptr[i + 1] != '\n')
+			if (ptr[i + 1] != '\n' || !isxdigit((unsigned char)ptr[0]))
 				return -2;
 
-			chunk_size = strtoul(ptr, &end, 16);
-			if (end == ptr)
-				return -2;
-
+			chunk_size = strtoul(ptr, NULL, 16);
 			if (chunk_size == 0)
 			{
 				chunk_size = i + 2;
@@ -653,7 +644,13 @@ int http_parser_append_message(const void *buf, size_t *n,
 		if (ret <= 0)
 			return ret;
 
-		if (parser->chunked)
+		if (parser->is_resp && (*parser->code == '1' ||
+								strcmp(parser->code, "204") == 0 ||
+								strcmp(parser->code, "304") == 0))
+		{
+			parser->transfer_length = 0;
+		}
+		else if (parser->chunked)
 		{
 			parser->chunk_offset = parser->header_offset;
 			parser->chunk_state = CPS_CHUNK_DATA;

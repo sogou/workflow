@@ -467,7 +467,8 @@ bool HttpChunkCursor::next(const void **chunk, size_t *size)
 		return false;
 	}
 
-	cur = strchr(end, '\r');
+	size_t left = this->body_len - (end - (const char *)this->body);
+	cur = (const char *)memchr(end, '\r', left);
 	*chunk = cur + 2;
 	cur += *size + 4;
 	this->pos = cur;

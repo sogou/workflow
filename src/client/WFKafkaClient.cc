@@ -671,7 +671,7 @@ void KafkaClientTask::kafka_move_task_callback(__WFKafkaTask *task)
 
 	if (task->get_state() == WFT_STATE_SUCCESS)
 	{
-		long idx = (long)(task->user_data);
+		size_t idx = (size_t)task->user_data;
 		this->result.set_resp(std::move(*task->get_resp()), idx);
 	}
 }

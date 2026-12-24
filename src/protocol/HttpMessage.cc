@@ -384,8 +384,7 @@ int HttpRequest::append(const void *buf, size_t *size)
 
 int HttpResponse::append(const void *buf, size_t *size)
 {
-	bool zero_body = this->parser->transfer_length == 0 &&
-					 !http_parser_header_complete(this->parser);
+	bool zero_body = this->parser->transfer_length == 0;
 	int ret = HttpMessage::append(buf, size);
 
 	if (ret > 0)

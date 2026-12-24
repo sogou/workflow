@@ -227,7 +227,7 @@ static int __redis_parse_line(redis_parser_t *parser)
 		return 1;
 
 	case '$':
-		if (!isdigit(*str))
+		if (!isdigit((unsigned char)*str))
 		{
 			if (str[0] == '-' && str[1] == '1')
 			{
@@ -251,7 +251,7 @@ static int __redis_parse_line(redis_parser_t *parser)
 		return 0;
 
 	case '*':
-		if (!isdigit(*str))
+		if (!isdigit((unsigned char)*str))
 		{
 			if (str[0] == '-' && str[1] == '1')
 			{
@@ -426,7 +426,7 @@ static int __redis_split_inline_command(redis_parser_t *parser)
 
 	while (msg != end)
 	{
-		while (msg != end && isspace(*msg))
+		while (msg != end && isspace((unsigned char)*msg))
 			msg++;
 
 		if (msg == end)
@@ -434,7 +434,7 @@ static int __redis_split_inline_command(redis_parser_t *parser)
 
 		arr_size++;
 
-		while (msg != end && !isspace(*msg))
+		while (msg != end && !isspace((unsigned char)*msg))
 			msg++;
 	}
 
@@ -454,14 +454,14 @@ static int __redis_split_inline_command(redis_parser_t *parser)
 
 	while (msg != end)
 	{
-		while (msg != end && isspace(*msg))
+		while (msg != end && isspace((unsigned char)*msg))
 			msg++;
 
 		if (msg == end)
 			break;
 
 		cur = msg;
-		while (cur != end && !isspace(*cur))
+		while (cur != end && !isspace((unsigned char)*cur))
 			cur++;
 
 		redis_reply_set_string(msg, cur - msg, *ele);
@@ -503,8 +503,8 @@ int redis_parser_append_message(const void *buf, size_t *size,
 
 	memcpy(parser->msgbuf + parser->msgsize, buf, *size);
 	parser->msgsize += *size;
-	if (parser->msgsize > 0 && (isalpha(*parser->msgbuf) ||
-								isspace(*parser->msgbuf)))
+	if (parser->msgsize > 0 && (isalpha((unsigned char)*parser->msgbuf) ||
+								isspace((unsigned char)*parser->msgbuf)))
 	{
 		while (parser->msgidx < parser->msgsize &&
 			*(parser->msgbuf + parser->msgidx) != '\n')

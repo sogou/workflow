@@ -17,6 +17,7 @@
            Wu Jiaxu (wujiaxu@sogou-inc.com)
 */
 
+#include <ctype.h>
 #include <string>
 #include <vector>
 #include <algorithm>
@@ -26,6 +27,11 @@
 
 namespace protocol
 {
+
+static char __tolower(char c)
+{
+	return tolower((unsigned char)c);
+}
 
 HttpHeaderMap::HttpHeaderMap(const HttpMessage *message)
 {
@@ -39,7 +45,7 @@ HttpHeaderMap::HttpHeaderMap(const HttpMessage *message)
 	{
 		std::string key((const char *)header.name, header.name_len);
 
-		std::transform(key.begin(), key.end(), key.begin(), ::tolower);
+		std::transform(key.begin(), key.end(), key.begin(), __tolower);
 		header_map_[key].emplace_back((const char *)header.value, header.value_len);
 	}
 
@@ -48,13 +54,13 @@ HttpHeaderMap::HttpHeaderMap(const HttpMessage *message)
 
 bool HttpHeaderMap::key_exists(std::string key)
 {
-	std::transform(key.begin(), key.end(), key.begin(), ::tolower);
+	std::transform(key.begin(), key.end(), key.begin(), __tolower);
 	return header_map_.count(key) > 0;
 }
 
 std::string HttpHeaderMap::get(std::string key)
 {
-	std::transform(key.begin(), key.end(), key.begin(), ::tolower);
+	std::transform(key.begin(), key.end(), key.begin(), __tolower);
 	const auto it = header_map_.find(key);
 
 	if (it == header_map_.end() || it->second.empty())
@@ -65,7 +71,7 @@ std::string HttpHeaderMap::get(std::string key)
 
 bool HttpHeaderMap::get(std::string key, std::string& value)
 {
-	std::transform(key.begin(), key.end(), key.begin(), ::tolower);
+	std::transform(key.begin(), key.end(), key.begin(), __tolower);
 	const auto it = header_map_.find(key);
 
 	if (it == header_map_.end() || it->second.empty())
@@ -77,13 +83,13 @@ bool HttpHeaderMap::get(std::string key, std::string& value)
 
 std::vector<std::string> HttpHeaderMap::get_strict(std::string key)
 {
-	std::transform(key.begin(), key.end(), key.begin(), ::tolower);
+	std::transform(key.begin(), key.end(), key.begin(), __tolower);
 	return header_map_[key];
 }
 
 bool HttpHeaderMap::get_strict(std::string key, std::vector<std::string>& values)
 {
-	std::transform(key.begin(), key.end(), key.begin(), ::tolower);
+	std::transform(key.begin(), key.end(), key.begin(), __tolower);
 	const auto it = header_map_.find(key);
 
 	if (it == header_map_.end() || it->second.empty())
@@ -467,7 +473,8 @@ bool HttpChunkCursor::next(const void **chunk, size_t *size)
 		return false;
 	}
 
-	cur = strchr(end, '\r');
+	size_t left = this->body_len - (end - (const char *)this->body);
+	cur = (const char *)memchr(end, '\r', left);
 	*chunk = cur + 2;
 	cur += *size + 4;
 	this->pos = cur;

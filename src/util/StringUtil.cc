@@ -23,7 +23,7 @@
 #include <algorithm>
 #include "StringUtil.h"
 
-static int __hex_to_int(const char s[2])
+static int __hex_to_int(const unsigned char s[2])
 {
 	int value = 16;
 
@@ -47,8 +47,8 @@ static inline char __int_to_hex(int n)
 
 static size_t __url_decode(char *str)
 {
-	char *dest = str;
-	char *data = str;
+	unsigned char *dest = (unsigned char *)str;
+	const unsigned char *data = dest;
 
 	while (*data)
 	{
@@ -67,7 +67,7 @@ static size_t __url_decode(char *str)
 	}
 
 	*dest = '\0';
-	return dest - str;
+	return (const char *)dest - str;
 }
 
 void StringUtil::url_decode(std::string& str)
@@ -77,8 +77,8 @@ void StringUtil::url_decode(std::string& str)
 
 std::string StringUtil::url_encode(const std::string& str)
 {
-	const char *cur = str.c_str();
-	const char *end = cur + str.size();
+	const unsigned char *cur = (const unsigned char *)str.c_str();
+	const unsigned char *end = cur + str.size();
 	std::string res;
 
 	while (cur < end)
@@ -97,8 +97,8 @@ std::string StringUtil::url_encode(const std::string& str)
 		else
 		{
 			res += '%';
-			res += __int_to_hex(((const unsigned char)(*cur)) >> 4);
-			res += __int_to_hex(((const unsigned char)(*cur)) % 16);
+			res += __int_to_hex(*cur >> 4);
+			res += __int_to_hex(*cur % 16);
 		}
 
 		cur++;
@@ -109,8 +109,8 @@ std::string StringUtil::url_encode(const std::string& str)
 
 std::string StringUtil::url_encode_component(const std::string& str)
 {
-	const char *cur = str.c_str();
-	const char *end = cur + str.size();
+	const unsigned char *cur = (const unsigned char *)str.c_str();
+	const unsigned char *end = cur + str.size();
 	std::string res;
 
 	while (cur < end)
@@ -128,8 +128,8 @@ std::string StringUtil::url_encode_component(const std::string& str)
 		else
 		{
 			res += '%';
-			res += __int_to_hex(((const unsigned char)(*cur)) >> 4);
-			res += __int_to_hex(((const unsigned char)(*cur)) % 16);
+			res += __int_to_hex(*cur >> 4);
+			res += __int_to_hex(*cur % 16);
 		}
 
 		cur++;
@@ -185,8 +185,8 @@ std::string StringUtil::strip(const std::string& str)
 
 	if (!str.empty())
 	{
-		const char *cur = str.c_str();
-		const char *end = cur + str.size();
+		const unsigned char *cur = (const unsigned char *)str.c_str();
+		const unsigned char *end = cur + str.size();
 
 		while (cur < end)
 		{
@@ -205,7 +205,7 @@ std::string StringUtil::strip(const std::string& str)
 		}
 
 		if (end > cur)
-			res.assign(cur, end - cur);
+			res.assign((const char *)cur, end - cur);
 	}
 
 	return res;

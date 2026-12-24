@@ -263,11 +263,11 @@ static int __readaddrinfo_line(char *p, const char *name, const char *port,
 
 	while (1)
 	{
-		while (isspace(*p))
+		while (isspace((unsigned char)*p))
 			p++;
 
 		start = p;
-		while (*p != '\0' && !isspace(*p))
+		while (*p != '\0' && !isspace((unsigned char)*p))
 			p++;
 
 		if (start == p)
@@ -460,7 +460,7 @@ void WFResolverTask::dispatch()
 				return;
 			}
 		}
-		else if (isdigit(back) && isdigit(front))
+		else if (isdigit((unsigned char)back) && isdigit((unsigned char)front))
 			ret = inet_pton(AF_INET, host_.c_str(), &addr);
 		else if (front == '/')
 			ret = 1;

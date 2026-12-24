@@ -384,14 +384,20 @@ int HttpRequest::append(const void *buf, size_t *size)
 
 int HttpResponse::append(const void *buf, size_t *size)
 {
+	bool zero_body = (this->parser->transfer_length == 0);
 	int ret = HttpMessage::append(buf, size);
 
 	if (ret > 0)
 	{
-		if (strcmp(http_parser_get_code(this->parser), "100") == 0)
+		const char *code = http_parser_get_code(this->parser);
+
+		if (*code == '1' && strcmp(code, "101") != 0)
 		{
 			http_parser_deinit(this->parser);
 			http_parser_init(1, this->parser);
+			if (zero_body)
+				this->parse_zero_body();
+
 			ret = 0;
 		}
 	}

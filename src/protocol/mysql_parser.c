@@ -46,6 +46,7 @@ void mysql_parser_init(mysql_parser_t *parser)
 	parser->packet_type = MYSQL_PACKET_OTHER;
 	parser->parse = parse_base_packet;
 	parser->result_set_count = 0;
+	parser->current_result_set = NULL;
 	INIT_LIST_HEAD(&parser->result_set_list);
 }
 
@@ -269,6 +270,10 @@ static int parse_eof_packet(const void *buf, size_t len, mysql_parser_t *parser)
 	parser->buf = buf;
 
 	int status_flag = uint2korr(p + 3);
+
+	if (parser->current_result_set)
+		parser->current_result_set->server_status = status_flag;
+
 	if (status_flag & MYSQL_SERVER_MORE_RESULTS_EXIST)
 	{
 		parser->parse = parse_base_packet;
@@ -318,10 +323,13 @@ static int parse_row_packet(const void *buf, size_t len, mysql_parser_t *parser)
 	if (*p == MYSQL_PACKET_HEADER_ERROR)
 	{
 		parser->parse = parse_error_packet;
+		parser->current_result_set->rows_end_offset = parser->offset;
+
 		return 0;
 	}
 
-	if (*p == MYSQL_PACKET_HEADER_EOF)
+	// A row may also begin with 0xfe, when the first cell is 16MB or larger.
+	if (*p == MYSQL_PACKET_HEADER_EOF && buf_end - p < 9)
 	{
 		parser->parse = parse_eof_packet;
 		parser->current_result_set->rows_end_offset = parser->offset;
@@ -379,6 +387,9 @@ static int parse_field_count(const void *buf, size_t len, mysql_parser_t *parser
 
 		result_set->field_count = field_count;
 		result_set->row_count = 0;
+		result_set->server_status = 0;
+		result_set->rows_begin_offset = 0;
+		result_set->rows_end_offset = 0;
 		result_set->type = MYSQL_PACKET_GET_RESULT;
 
 		list_add_tail(&result_set->list, &parser->result_set_list);

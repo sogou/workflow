@@ -391,6 +391,7 @@ int HttpResponse::append(const void *buf, size_t *size)
 	if (ret > 0)
 	{
 		const char *code = http_parser_get_code(this->parser);
+
 		if (*code == '1' && strcmp(code, "101") != 0)
 		{
 			http_parser_deinit(this->parser);

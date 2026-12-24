@@ -16,9 +16,9 @@
   Author: Xie Han (xiehan@sogou-inc.com)
 */
 
-#include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 #include "list.h"
 #include "http_parser.h"
 
@@ -650,8 +650,7 @@ int http_parser_append_message(const void *buf, size_t *n,
 		{
 			parser->transfer_length = 0;
 		}
-
-		if (parser->chunked)
+		else if (parser->chunked)
 		{
 			parser->chunk_offset = parser->header_offset;
 			parser->chunk_state = CPS_CHUNK_DATA;

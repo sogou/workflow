@@ -234,7 +234,7 @@ static void __check_message_header(const char *name, size_t name_len,
 				char buf[16];
 				memcpy(buf, value, value_len);
 				buf[value_len] = '\0';
-				parser->content_length = atol(buf);
+				parser->content_length = strtoul(buf, NULL, 10);
 			}
 		}
 

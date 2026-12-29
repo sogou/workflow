@@ -121,15 +121,21 @@ inline bool UPSGroupPolicy::is_alive(const EndpointAddress *addr) const
 
 void UPSGroupPolicy::recover_one_server(const EndpointAddress *addr)
 {
-	this->nalives++;
 	UPSAddrParams *params = static_cast<UPSAddrParams *>(addr->params);
+	if (!params->group)
+		return;
+
+	this->nalives++;
 	params->group->nalives++;
 }
 
 void UPSGroupPolicy::fuse_one_server(const EndpointAddress *addr)
 {
-	this->nalives--;
 	UPSAddrParams *params = static_cast<UPSAddrParams *>(addr->params);
+	if (!params->group)
+		return;
+
+	this->nalives--;
 	params->group->nalives--;
 }
 
@@ -330,10 +336,7 @@ void UPSGroupPolicy::add_server_locked(EndpointAddress *addr)
 	params->group = group;
 	this->recover_one_server(addr);
 	if (params->server_type == 0)
-	{
 		group->mains.push_back(addr);
-		group->weight += params->weight;
-	}
 	else
 		group->backups.push_back(addr);
 	pthread_mutex_unlock(&group->mutex);
@@ -368,9 +371,6 @@ int UPSGroupPolicy::remove_server_locked(const std::string& address)
 				vec = &group->backups;
 
 			pthread_mutex_lock(&group->mutex);
-			if (params->server_type == 0)
-				group->weight -= params->weight;
-
 			for (auto it = vec->begin(); it != vec->end(); ++it)
 			{
 				if (*it == addr)
@@ -380,11 +380,11 @@ int UPSGroupPolicy::remove_server_locked(const std::string& address)
 				}
 			}
 
+			// A tracing reference may outlive the server's group membership.
+			this->pre_delete_server(addr);
+			params->group = NULL;
 			if (--addr->ref == 0)
-			{
-				this->pre_delete_server(addr);
 				delete addr;
-			}
 
 			pthread_mutex_unlock(&group->mutex);
 			ret++;
@@ -481,13 +481,21 @@ EndpointAddress *UPSRoundRobinPolicy::another_strategy(const ParsedURI& uri,
 	return this->check_and_get(addr, false, tracing);
 }
 
+void UPSWeightedRandomPolicy::update_weight(EndpointGroup *group, int delta)
+{
+	this->total_weight += delta;
+	group->weight += delta;
+	if (group->id >= 0 && group->nalives > 0)
+		this->available_weight += delta;
+}
+
 void UPSWeightedRandomPolicy::add_server_locked(EndpointAddress *addr)
 {
 	UPSAddrParams *params = static_cast<UPSAddrParams *>(addr->params);
 
 	UPSGroupPolicy::add_server_locked(addr);
 	if (params->server_type == 0)
-		this->total_weight += params->weight;
+		this->update_weight(params->group, params->weight);
 }
 
 int UPSWeightedRandomPolicy::remove_server_locked(const std::string& address)
@@ -501,7 +509,7 @@ int UPSWeightedRandomPolicy::remove_server_locked(const std::string& address)
 		{
 			params = static_cast<UPSAddrParams *>(addr->params);
 			if (params->server_type == 0)
-				this->total_weight -= params->weight;
+				this->update_weight(params->group, -params->weight);
 		}
 	}
 
@@ -518,7 +526,11 @@ int UPSWeightedRandomPolicy::select_history_weight(WFNSTracing *tracing)
 	int ret = 0;
 
 	for (EndpointAddress *server : tracing_data->history)
-		ret += ((UPSAddrParams *)server->params)->weight;
+	{
+		UPSAddrParams *params = static_cast<UPSAddrParams *>(server->params);
+		if (params->group && params->server_type == 0)
+			ret += params->weight;
+	}
 
 	return ret;
 }
@@ -555,44 +567,60 @@ EndpointAddress *UPSWeightedRandomPolicy::first_strategy(const ParsedURI& uri,
 EndpointAddress *UPSWeightedRandomPolicy::another_strategy(const ParsedURI& uri,
 														   WFNSTracing *tracing)
 {
+	int temp_weight = this->available_weight;
+
 	/* When all servers are down, recover all servers if any server
 	 * reaches fusing timeout. */
-	if (this->available_weight == 0)
-		this->try_clear_breaker();
-
-	int temp_weight = this->available_weight;
 	if (temp_weight == 0)
+	{
+		this->try_clear_breaker();
+		temp_weight = this->available_weight;
+	}
+
+	if (temp_weight <= 0)
 		return NULL;
 
-	UPSAddrParams *params;
-	EndpointAddress *addr = NULL;
+	size_t n = this->servers.size();
+	size_t idx;
 	int x = rand() % temp_weight;
-	int s = 0;
 
-	for (EndpointAddress *server : this->servers)
+	for (idx = 0; idx < n; idx++)
 	{
+		EndpointAddress *server = this->servers[idx];
 		if (this->is_alive(server))
 		{
-			addr = server;
-			params = static_cast<UPSAddrParams *>(server->params);
-			s += params->weight;
-			if (s > x)
+			x -= static_cast<UPSAddrParams *>(server->params)->weight;
+			if (x < 0)
 				break;
 		}
 	}
 
-	if (!addr)
-		return NULL;
+	// A live group may have no untried members left for this request.
+	for (size_t left = n; left > 0; --left, ++idx)
+	{
+		if (idx == n)
+			idx = 0;
 
-	return this->check_and_get(addr, false, tracing);
+		EndpointAddress *addr = this->servers[idx];
+		if (addr->fail_count < addr->params->max_fails)
+			return addr;
+
+		addr = this->check_and_get(addr, true, tracing);
+		if (addr)
+			return addr;
+	}
+
+	return NULL;
 }
 
 void UPSWeightedRandomPolicy::recover_one_server(const EndpointAddress *addr)
 {
 	UPSAddrParams *params = static_cast<UPSAddrParams *>(addr->params);
+	if (!params->group)
+		return;
 
 	this->nalives++;
-	if (params->group->nalives++ == 0 && params->group->id > 0)
+	if (params->group->nalives++ == 0 && params->group_id >= 0)
 		this->available_weight += params->group->weight;
 
 	if (params->group_id < 0 && params->server_type == 0)
@@ -602,9 +630,11 @@ void UPSWeightedRandomPolicy::recover_one_server(const EndpointAddress *addr)
 void UPSWeightedRandomPolicy::fuse_one_server(const EndpointAddress *addr)
 {
 	UPSAddrParams *params = static_cast<UPSAddrParams *>(addr->params);
+	if (!params->group)
+		return;
 
 	this->nalives--;
-	if (--params->group->nalives == 0 && params->group->id > 0)
+	if (--params->group->nalives == 0 && params->group_id >= 0)
 		this->available_weight -= params->group->weight;
 
 	if (params->group_id < 0 && params->server_type == 0)

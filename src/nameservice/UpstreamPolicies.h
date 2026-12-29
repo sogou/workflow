@@ -132,9 +132,10 @@ protected:
 	virtual void add_server_locked(EndpointAddress *addr);
 	virtual int remove_server_locked(const std::string& address);
 	int total_weight;
-	int available_weight;
+	std::atomic<int> available_weight;
 
 private:
+	void update_weight(EndpointGroup *group, int delta);
 	virtual void recover_one_server(const EndpointAddress *addr);
 	virtual void fuse_one_server(const EndpointAddress *addr);
 	static int select_history_weight(WFNSTracing *tracing);
